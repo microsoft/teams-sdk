@@ -4,7 +4,6 @@ import { checkAndDisplayEnvironment } from '../src/utils/environment.js';
 
 const mocks = vi.hoisted(() => ({
   getTokenSilent: vi.fn<() => Promise<string | null>>(),
-  resolveOrbitBaseUrl: vi.fn<() => Promise<{ baseUrl: string; warning?: string }>>(),
   info: vi.fn(),
   debug: vi.fn(),
   isAzInstalled: vi.fn<() => Promise<boolean>>(),
@@ -12,9 +11,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../src/auth/index.js', () => ({
   getTokenSilent: mocks.getTokenSilent,
   teamsDevPortalScopes: ['https://dev.teams.microsoft.com/AppDefinitions.ReadWrite'],
-}));
-vi.mock('../src/utils/orbit-region.js', () => ({
-  resolveOrbitBaseUrl: mocks.resolveOrbitBaseUrl,
 }));
 vi.mock('../src/utils/az.js', () => ({
   isAzInstalled: mocks.isAzInstalled,
@@ -36,13 +32,12 @@ const account: AccountInfo = {
 
 describe('environment sideloading checks', () => {
   const fetchMock = vi.fn<typeof fetch>();
-  const baseUrl = 'https://dev.teams.microsoft.com/synthetic-orbit-route';
+  const baseUrl = 'https://dev.teams.microsoft.com/cosmicprodamer';
 
   beforeEach(() => {
     vi.resetAllMocks();
     vi.stubGlobal('fetch', fetchMock);
     mocks.getTokenSilent.mockResolvedValue('test-token');
-    mocks.resolveOrbitBaseUrl.mockResolvedValue({ baseUrl });
     mocks.isAzInstalled.mockResolvedValue(false);
   });
 
@@ -54,7 +49,6 @@ describe('environment sideloading checks', () => {
     { tenant: true, user: false, text: 'not allowed for your account' },
     { tenant: false, user: false, text: 'disabled' },
   ])('reads tenant=$tenant and user=$user in one request', async ({ tenant, user, text }) => {
-    mocks.resolveOrbitBaseUrl.mockResolvedValue({ baseUrl, warning: 'Using Americas.' });
     fetchMock.mockResolvedValueOnce(Response.json({
       tenantSettings: { isSideLoadingInteractionEnabled: tenant },
       appPolicyForUser: { value: { isSideloadingAllowed: user, isUserPinningAllowed: false } },
@@ -66,7 +60,6 @@ describe('environment sideloading checks', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls[0][0]).toBe(`${baseUrl}/v1.0/users/me`);
     expect(mocks.info).toHaveBeenCalledWith(expect.stringContaining(`Sideloading: ${text}`));
-    expect(mocks.debug).toHaveBeenCalledWith('Using Americas.');
   });
 
   it('keeps unavailable policy unknown while retaining the tenant result', async () => {
@@ -83,8 +76,7 @@ describe('environment sideloading checks', () => {
     expect(mocks.info).not.toHaveBeenCalledWith(expect.stringContaining('Ask your admin'));
   });
 
-  it('does not print output in silent mode, including routing diagnostics', async () => {
-    mocks.resolveOrbitBaseUrl.mockResolvedValue({ baseUrl, warning: 'Using Americas.' });
+  it('does not print output in silent mode', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({
       tenantSettings: { isSideLoadingInteractionEnabled: true }, appPolicyForUser: null,
     }));
@@ -112,6 +104,5 @@ describe('environment sideloading checks', () => {
     const result = await checkAndDisplayEnvironment(account, true);
     expect(result.tdp).toEqual({ connected: false, sideloading: { tenant: null, user: null } });
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(mocks.resolveOrbitBaseUrl).not.toHaveBeenCalled();
   });
 });

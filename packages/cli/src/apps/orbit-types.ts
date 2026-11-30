@@ -104,8 +104,6 @@ export interface OrbitAppSnapshot {
   app: OrbitAppResponse;
   /** Missing headers remain explicit; future writes must require a fresh ETag. */
   etag: string | undefined;
-  regionFallback?: true;
-  regionWarning?: string;
 }
 
 export interface OrbitAppSummary extends OrbitJsonObject {
@@ -124,8 +122,6 @@ export interface OrbitAppListPage extends OrbitJsonObject {
 
 export interface OrbitAppListSnapshot {
   apps: OrbitAppSummary[];
-  regionFallback?: true;
-  regionWarning?: string;
 }
 
 export interface OrbitTenantSettings {
@@ -148,8 +144,6 @@ export interface OrbitUserSettings {
 
 export interface OrbitUserSettingsSnapshot {
   settings: OrbitUserSettings;
-  regionFallback?: true;
-  regionWarning?: string;
 }
 
 export type OrbitManifestUpdates = {

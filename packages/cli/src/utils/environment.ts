@@ -52,8 +52,7 @@ export async function checkAndDisplayEnvironment(
     result.tdp = { connected: true, sideloading: { tenant: null, user: null } };
 
     try {
-      const { settings, regionWarning } = await fetchOrbitUserSettings(tdpToken);
-      if (regionWarning && !silent) logger.debug(regionWarning);
+      const { settings } = await fetchOrbitUserSettings(tdpToken);
       const tenantEnabled = settings.tenantSettings.isSideLoadingInteractionEnabled;
       const userAllowed = settings.appPolicyForUser?.value.isSideloadingAllowed ?? null;
 

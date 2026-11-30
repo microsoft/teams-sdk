@@ -1,6 +1,6 @@
 import { CliError } from '../utils/errors.js';
 import { apiFetch } from '../utils/http.js';
-import { resolveOrbitBaseUrl } from '../utils/orbit-region.js';
+import { TDP_V2_BASE_URL } from '../utils/tdp-host.js';
 import { bumpPatchVersion, stableStringify } from '../utils/version.js';
 import type {
   OrbitAppListPage, OrbitAppListSnapshot, OrbitAppResponse, OrbitAppSnapshot, OrbitAppSummary,
@@ -163,8 +163,9 @@ function validateResourceId(resourceId: string): void {
   }
 }
 
-async function readOrbitApp(token: string, resourceId: string, baseUrl: string): Promise<OrbitAppSnapshot> {
-  const response = await apiFetch(`${baseUrl}/v1.0/apps/${encodeURIComponent(resourceId)}`, {
+export async function fetchOrbitApp(token: string, resourceId: string): Promise<OrbitAppSnapshot> {
+  validateResourceId(resourceId);
+  const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/apps/${encodeURIComponent(resourceId)}`, {
     method: 'GET',
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
     redirect: 'manual',
@@ -174,16 +175,6 @@ async function readOrbitApp(token: string, resourceId: string, baseUrl: string):
     throw new CliError('API_ERROR', 'Invalid Orbit app profile JSON response.', undefined, response.status);
   }
   return { app: body, etag: response.headers.get('ETag') ?? undefined };
-}
-
-export async function fetchOrbitApp(token: string, resourceId: string): Promise<OrbitAppSnapshot> {
-  validateResourceId(resourceId);
-  const region = await resolveOrbitBaseUrl();
-  return {
-    ...await readOrbitApp(token, resourceId, region.baseUrl),
-    ...(region.usedFallback ? { regionFallback: true } : {}),
-    ...(region.warning ? { regionWarning: region.warning } : {}),
-  };
 }
 
 function appendPatchChanges(
@@ -213,9 +204,7 @@ export async function updateOrbitApp(
   buildUpdates: (manifest: OrbitApplicationManifest) => OrbitManifestUpdates,
   options?: OrbitAppUpdateOptions
 ): Promise<OrbitAppUpdateResult> {
-  validateResourceId(resourceId);
-  const region = await resolveOrbitBaseUrl();
-  const snapshot = await readOrbitApp(token, resourceId, region.baseUrl);
+  const snapshot = await fetchOrbitApp(token, resourceId);
   const manifest = snapshot.app.appProfile.appDetails.applicationManifest;
   const changes = buildUpdates(structuredClone(manifest));
   if (!isObject(changes)) {
@@ -227,11 +216,7 @@ export async function updateOrbitApp(
 
   const operations: OrbitPatchOperation[] = [];
   appendPatchChanges(manifest, changes, '/applicationManifest', operations);
-  const routing = {
-    ...(region.usedFallback ? { regionFallback: true as const } : {}),
-    ...(region.warning ? { regionWarning: region.warning } : {}),
-  };
-  if (!operations.length) return { ...snapshot, ...routing, changed: false, versionBumped: false };
+  if (!operations.length) return { ...snapshot, changed: false, versionBumped: false };
   if (!snapshot.etag || !/^"[^"]+"$/.test(snapshot.etag)) {
     throw new CliError('API_ERROR', 'The app response did not contain a usable ETag. Read the app again before updating.');
   }
@@ -244,7 +229,7 @@ export async function updateOrbitApp(
       operations.push({ op: 'replace', path: '/applicationManifest/version', value: bumped });
     }
   }
-  const response = await apiFetch(`${region.baseUrl}/v1.0/apps/${encodeURIComponent(resourceId)}`, {
+  const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/apps/${encodeURIComponent(resourceId)}`, {
     method: 'PATCH',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -261,7 +246,6 @@ export async function updateOrbitApp(
   return {
     app: body,
     etag: response.headers.get('ETag') ?? undefined,
-    ...routing,
     changed: true,
     versionBumped: previousVersion !== undefined,
     ...(previousVersion !== undefined ? { previousVersion } : {}),
@@ -269,13 +253,12 @@ export async function updateOrbitApp(
 }
 
 export async function fetchOrbitApps(token: string): Promise<OrbitAppListSnapshot> {
-  const region = await resolveOrbitBaseUrl();
   const apps: OrbitAppSummary[] = [];
   const seenTokens = new Set<string>();
   let continuationToken: string | undefined;
 
   do {
-    const response = await apiFetch(`${region.baseUrl}/v1.0/apps?pageSize=50`, {
+    const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/apps?pageSize=50`, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -298,11 +281,7 @@ export async function fetchOrbitApps(token: string): Promise<OrbitAppListSnapsho
     }
   } while (continuationToken);
 
-  return {
-    apps,
-    ...(region.usedFallback ? { regionFallback: true } : {}),
-    ...(region.warning ? { regionWarning: region.warning } : {}),
-  };
+  return { apps };
 }
 
 export function toAppSummary(app: OrbitAppSummary): AppSummary {
@@ -316,8 +295,7 @@ export function toAppSummary(app: OrbitAppSummary): AppSummary {
 }
 
 export async function fetchOrbitUserSettings(token: string): Promise<OrbitUserSettingsSnapshot> {
-  const region = await resolveOrbitBaseUrl();
-  const response = await apiFetch(`${region.baseUrl}/v1.0/users/me`, {
+  const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/users/me`, {
     method: 'GET',
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
     redirect: 'manual',
@@ -338,8 +316,6 @@ export async function fetchOrbitUserSettings(token: string): Promise<OrbitUserSe
         },
       },
     },
-    ...(region.usedFallback ? { regionFallback: true } : {}),
-    ...(region.warning ? { regionWarning: region.warning } : {}),
   };
 }
 

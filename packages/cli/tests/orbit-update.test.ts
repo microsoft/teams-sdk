@@ -2,9 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { updateOrbitApp } from '../src/apps/orbit-api.js';
 import type { OrbitAppResponse, OrbitManifestUpdates, OrbitPatchOperation } from '../src/apps/orbit-types.js';
 
-const routing = vi.hoisted(() => ({ resolveOrbitBaseUrl: vi.fn() }));
-vi.mock('../src/utils/orbit-region.js', () => ({ resolveOrbitBaseUrl: routing.resolveOrbitBaseUrl }));
-
 function app(): OrbitAppResponse {
   return {
     appId: 'resource-id',
@@ -33,12 +30,10 @@ function app(): OrbitAppResponse {
 
 describe('Orbit app definition updates', () => {
   const fetchMock = vi.fn<typeof fetch>();
-  const baseUrl = 'https://dev.teams.microsoft.com/synthetic-route';
+  const baseUrl = 'https://dev.teams.microsoft.com/cosmicprodamer';
 
   beforeEach(() => {
     fetchMock.mockReset();
-    routing.resolveOrbitBaseUrl.mockReset();
-    routing.resolveOrbitBaseUrl.mockResolvedValue({ baseUrl });
     vi.stubGlobal('fetch', fetchMock);
   });
 
@@ -67,7 +62,6 @@ describe('Orbit app definition updates', () => {
     const buildUpdates = vi.fn(() => ({ name: { short: 'New name' } }));
     const result = await updateOrbitApp('app-token', 'resource-id', buildUpdates);
 
-    expect(routing.resolveOrbitBaseUrl).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
       [`${baseUrl}/v1.0/apps/resource-id`, 'GET'],
       [`${baseUrl}/v1.0/apps/resource-id`, 'PATCH'],
@@ -285,13 +279,12 @@ describe('Orbit app definition updates', () => {
       .rejects.toMatchObject({ code: 'API_ERROR', statusCode: 200 });
   });
 
-  it('keeps missing response ETags explicit and carries routing diagnostics', async () => {
-    routing.resolveOrbitBaseUrl.mockResolvedValue({ baseUrl, usedFallback: true, warning: 'Using Americas.' });
+  it('keeps missing response ETags explicit', async () => {
     initial();
     fetchMock.mockResolvedValueOnce(Response.json(app()));
     const updates: OrbitManifestUpdates = { version: '2.0.0' };
     const result = await updateOrbitApp('app-token', 'resource-id', () => updates);
     expect(result.etag).toBeUndefined();
-    expect(result).toMatchObject({ changed: true, regionFallback: true, regionWarning: 'Using Americas.' });
+    expect(result).toMatchObject({ changed: true });
   });
 });

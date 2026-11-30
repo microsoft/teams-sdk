@@ -6,16 +6,8 @@ import { CliError } from './errors.js';
 
 const CONFIG_FILE = join(paths.config, 'config.json');
 
-export interface OrbitRegionConfig {
-  homeAccountId: string;
-  tenantId: string;
-  environment: string;
-  baseUrl: string;
-}
-
 interface Config {
   'default-bot-location'?: string;
-  orbitRegion?: OrbitRegionConfig;
 }
 
 const KNOWN_KEYS: Record<string, { values: string[]; description: string }> = {
@@ -25,18 +17,9 @@ const KNOWN_KEYS: Record<string, { values: string[]; description: string }> = {
   },
 };
 
-function isOrbitRegion(value: unknown): value is OrbitRegionConfig {
-  return value !== null && typeof value === 'object'
-    && 'homeAccountId' in value && typeof value.homeAccountId === 'string'
-    && 'tenantId' in value && typeof value.tenantId === 'string'
-    && 'environment' in value && typeof value.environment === 'string'
-    && 'baseUrl' in value && typeof value.baseUrl === 'string';
-}
-
 function isConfig(value: unknown): value is Config {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
-    && (!('default-bot-location' in value) || typeof value['default-bot-location'] === 'string')
-    && (!('orbitRegion' in value) || isOrbitRegion(value.orbitRegion));
+    && (!('default-bot-location' in value) || typeof value['default-bot-location'] === 'string');
 }
 
 async function readConfigFile(): Promise<Config> {
@@ -82,23 +65,6 @@ export async function setConfig(key: string, value: string): Promise<void> {
   }
   const config = await readConfigFile();
   config[key] = value;
-  await writeConfigFile(config);
-}
-
-export async function readOrbitRegion(): Promise<OrbitRegionConfig | undefined> {
-  return (await readConfigFile()).orbitRegion;
-}
-
-export async function writeOrbitRegion(region: OrbitRegionConfig): Promise<void> {
-  const config = await readConfigFile();
-  config.orbitRegion = region;
-  await writeConfigFile(config);
-}
-
-export async function clearOrbitRegion(): Promise<void> {
-  const config = await readConfigFile();
-  if (!config.orbitRegion) return;
-  delete config.orbitRegion;
   await writeConfigFile(config);
 }
 

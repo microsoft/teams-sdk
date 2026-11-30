@@ -2,11 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchOrbitApp, fetchOrbitApps, fetchOrbitUserSettings, toAppDetails, toAppSummary } from '../src/apps/orbit-api.js';
 import type { OrbitAppResponse, OrbitAppSummary, OrbitUserSettings } from '../src/apps/orbit-types.js';
 import { CliError } from '../src/utils/errors.js';
-import type { OrbitRegionResolution } from '../src/utils/orbit-region.js';
 
-const routing = vi.hoisted(() => ({ resolveOrbitBaseUrl: vi.fn<() => Promise<OrbitRegionResolution>>() }));
-vi.mock('../src/utils/orbit-region.js', () => ({
-  resolveOrbitBaseUrl: routing.resolveOrbitBaseUrl,
+vi.mock('../src/auth/client.js', () => ({
+  getAccount: () => { throw new Error('API helpers must use the supplied token without a separate account lookup.'); },
 }));
 
 function makeApp(): OrbitAppResponse {
@@ -66,13 +64,11 @@ describe('Orbit API foundation', () => {
 
   beforeEach(() => {
     fetchMock.mockReset();
-    routing.resolveOrbitBaseUrl.mockReset();
-    routing.resolveOrbitBaseUrl.mockResolvedValue({ baseUrl: 'https://dev.teams.microsoft.com/synthetic-orbit-route' });
     vi.stubGlobal('fetch', fetchMock);
   });
 
   describe('Orbit app listing', () => {
-    const baseUrl = 'https://dev.teams.microsoft.com/synthetic-orbit-route';
+    const baseUrl = 'https://dev.teams.microsoft.com/cosmicprodamer';
 
     function summary(resourceId: string = 'resource-id', manifestId: string = 'manifest-id'): OrbitAppSummary {
       return {
@@ -122,7 +118,6 @@ describe('Orbit API foundation', () => {
       expect(await fetchOrbitApps('app-token')).toEqual({ apps: [first, last] });
 
       expect(fetchMock).toHaveBeenCalledTimes(3);
-      expect(routing.resolveOrbitBaseUrl).toHaveBeenCalledOnce();
       expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
         `${baseUrl}/v1.0/apps?pageSize=50`,
         `${baseUrl}/v1.0/apps?pageSize=50`,
@@ -216,16 +211,6 @@ describe('Orbit API foundation', () => {
       });
     });
 
-    it('carries routing fallback metadata without changing the app summaries', async () => {
-      routing.resolveOrbitBaseUrl.mockResolvedValue({
-        baseUrl, usedFallback: true, warning: 'Using Americas.',
-      });
-      fetchMock.mockResolvedValue(Response.json({ items: [summary()] }));
-
-      expect(await fetchOrbitApps('app-token')).toEqual({
-        apps: [summary()], regionFallback: true, regionWarning: 'Using Americas.',
-      });
-    });
   });
 
   afterEach(() => {
@@ -236,39 +221,6 @@ describe('Orbit API foundation', () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status, headers }));
   }
 
-  it('sends the app token only to the resolved regional API', async () => {
-    routing.resolveOrbitBaseUrl.mockResolvedValue({ baseUrl: 'https://dev.teams.microsoft.com/another-synthetic-route' });
-    respond(makeApp());
-    await fetchOrbitApp('app-token', 'resource-id');
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      'https://dev.teams.microsoft.com/another-synthetic-route/v1.0/apps/resource-id'
-    );
-    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer app-token');
-  });
-
-  it('does not fetch an app when account resolution fails', async () => {
-    const error = new CliError('AUTH_REQUIRED', 'Not logged in');
-    routing.resolveOrbitBaseUrl.mockRejectedValue(error);
-    await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toBe(error);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('retains explicit routing fallback metadata without logging from the API helper', async () => {
-    routing.resolveOrbitBaseUrl.mockResolvedValue({
-      baseUrl: 'https://dev.teams.microsoft.com/cosmicprodamer',
-      usedFallback: true,
-      warning: 'Discovery unavailable; using Americas.',
-    });
-    respond(makeApp());
-    const result = await fetchOrbitApp('test-token', 'resource-id');
-    expect(result).toMatchObject({
-      regionFallback: true, regionWarning: 'Discovery unavailable; using Americas.',
-    });
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/apps/resource-id'
-    );
-  });
-
   it('uses the resource ID and existing Orbit base, retaining the complete response and exact header ETag', async () => {
     const app = makeApp();
     app.etag = 'not-the-header-etag';
@@ -278,7 +230,7 @@ describe('Orbit API foundation', () => {
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('https://dev.teams.microsoft.com/synthetic-orbit-route/v1.0/apps/resource-id');
+    expect(url).toBe('https://dev.teams.microsoft.com/cosmicprodamer/v1.0/apps/resource-id');
     expect(init?.method).toBe('GET');
     const headers = new Headers(init?.headers);
     expect(headers.get('Authorization')).toBe('Bearer test-token');
@@ -293,7 +245,7 @@ describe('Orbit API foundation', () => {
     await fetchOrbitApp('test-token', 'resource/id?query#fragment');
 
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'https://dev.teams.microsoft.com/synthetic-orbit-route/v1.0/apps/resource%2Fid%3Fquery%23fragment'
+      'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/apps/resource%2Fid%3Fquery%23fragment'
     );
   });
 
@@ -538,7 +490,7 @@ describe('Orbit API foundation', () => {
 
 describe('Orbit aggregate user settings', () => {
   const fetchMock = vi.fn<typeof fetch>();
-  const baseUrl = 'https://dev.teams.microsoft.com/synthetic-orbit-route';
+  const baseUrl = 'https://dev.teams.microsoft.com/cosmicprodamer';
 
   function settings(): OrbitUserSettings {
     return {
@@ -551,15 +503,12 @@ describe('Orbit aggregate user settings', () => {
 
   beforeEach(() => {
     fetchMock.mockReset();
-    routing.resolveOrbitBaseUrl.mockReset();
-    routing.resolveOrbitBaseUrl.mockResolvedValue({ baseUrl });
     vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => vi.unstubAllGlobals());
 
   it('reads tenant settings and user policy from the aggregate endpoint', async () => {
-    routing.resolveOrbitBaseUrl.mockResolvedValueOnce({ baseUrl, usedFallback: true, warning: 'Using Americas.' });
     fetchMock.mockResolvedValueOnce(Response.json({
       ...settings(),
       tenantSettings: {
@@ -573,7 +522,7 @@ describe('Orbit aggregate user settings', () => {
       locale: { preferredLanguage: 'en-US' },
     }));
     expect(await fetchOrbitUserSettings('app-token')).toEqual({
-      settings: settings(), regionFallback: true, regionWarning: 'Using Americas.',
+      settings: settings(),
     });
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0];

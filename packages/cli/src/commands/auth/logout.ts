@@ -10,7 +10,6 @@ export const logoutCommand = new Command('logout')
     const account = await getAccount();
 
     if (!account) {
-      await logout();
       logger.info('Not logged in.');
       return;
     }
