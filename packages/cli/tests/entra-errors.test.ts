@@ -37,22 +37,18 @@ const errorCases: ErrorCase[] = [
     run: () => updateAadApp('token', 'object-id', { displayName: 'Test App' }),
     message: 'Failed to update Entra app: 403 Forbidden',
   },
-  ...[false, true].map((enabled: boolean): ErrorCase => ({
-    name: `TDP creation (v2=${enabled})`,
-    run: async (): Promise<unknown> => {
-      vi.stubEnv('TEAMS_DEV_API', enabled ? '1' : '0');
-      return createAadAppViaTdp('token', 'Test App', {
-        serviceManagementReference: undefined,
-        signInAudience: 'AzureADMultipleOrgs',
-      });
-    },
+  ...[undefined, 'service-id'].map((serviceManagementReference): ErrorCase => ({
+    name: `TDP creation (${serviceManagementReference ? 'legacy' : 'v2'})`,
+    run: () => createAadAppViaTdp('token', 'Test App', {
+      serviceManagementReference,
+      signInAudience: 'AzureADMultipleOrgs',
+    }),
     message: 'Failed to create Entra app: 403 Forbidden',
   })),
 ];
 
 describe('Entra API error messages', () => {
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.resetAllMocks();
   });
 

@@ -25,6 +25,7 @@ teams app update [appId] [options]
 | Flag | Description |
 |------|-------------|
 | `--endpoint <url>` | [OPTIONAL] Set the messaging endpoint URL |
+| `--messaging-mode <mode>` | [OPTIONAL] Set how Teams delivers messages: socket or http |
 | `--scopes <scopes>` | [OPTIONAL] Set bot scopes (comma-separated: personal,team,groupChat,copilot) |
 | `--name <name>` | [OPTIONAL] Set the app short name (max 30 chars) |
 | `--long-name <name>` | [OPTIONAL] Set the app long name (max 100 chars) |
@@ -43,7 +44,7 @@ teams app update [appId] [options]
 
 ## Details
 
-Updates app properties in both TDP and (for endpoint changes on Azure bots) via `az` CLI.
+Updates app properties in both TDP and (for endpoint changes on Azure-managed bots) via `az` CLI.
 
 ### Interactive vs Scripted
 
@@ -52,7 +53,46 @@ Updates app properties in both TDP and (for endpoint changes on Azure bots) via 
 
 ### Endpoint Updates
 
-When you change the endpoint, teams also updates the `validDomains` array in the manifest to include the new endpoint's domain. For Azure bots, the endpoint is updated via `az bot update`.
+When you change the endpoint, teams also updates the `validDomains` array in the manifest to include the new endpoint's domain. For Azure-managed bots, the endpoint is updated via `az bot update`.
+
+### Messaging Mode
+
+Choose **Messaging mode** in the interactive update menu, or set it explicitly:
+
+```bash
+teams app update <appId> --messaging-mode socket
+teams app update <appId> --messaging-mode http --endpoint https://mybot.azurewebsites.net/api/messages
+```
+
+Both Teams-managed and Azure-managed bots support messaging-mode changes. Mode changes preserve the existing callback URL and message-notification settings. When switching to HTTP with `--endpoint`, the endpoint is updated before socket mode is disabled. `--endpoint` alone does not change the messaging mode.
+
+`--messaging-mode socket` cannot be combined with `--endpoint`. To switch to HTTP while keeping an existing endpoint:
+
+```bash
+teams app update <appId> --messaging-mode http
+```
+
+If no endpoint is configured, the CLI warns that one is needed. HTTP delivery cannot work until a public HTTPS endpoint is set. For Azure-managed bots, setting an endpoint requires Azure CLI to be installed and logged in; changing only the messaging mode does not.
+
+Restart your Teams SDK application after changing the mode. Socket mode is currently available only for new bots.
+
+#### JSON Output
+
+For scripted updates:
+
+```bash
+teams app update <appId> --messaging-mode socket --json
+```
+
+`updated.socketMode` reports the requested mode (`true` for sockets, `false` for HTTP). Follow-up fields are included only when `true`:
+
+| Field | Follow-up |
+|-------|-----------|
+| `needsRestart` | Restart the running Teams SDK application because the mode changed. |
+| `needsEndpoint` | Set a messaging endpoint before using HTTP delivery. |
+| `needsReinstall` | Reinstall the app in Teams after the manifest version changed, for example when adding an endpoint domain. |
+
+Repeating a request for the already-configured mode does not include `needsRestart`. For Azure-managed bots, `needsEndpoint` is only reported when the CLI can read the endpoint through Azure CLI; its absence is not proof that an endpoint is configured. Verify with [app get](./get) and [app doctor](./doctor).
 
 ### Examples
 
@@ -77,6 +117,8 @@ teams app update <appId> --scopes personal,team,copilot
 ```
 
 Selecting **copilot** automatically adds the `copilotAgents.customEngineAgents` block to the manifest and ensures **personal** is included. Removing **copilot** removes the `copilotAgents` block.
+
+Scope updates also keep the built-in personal tabs in sync: enabling **personal** adds **Chat** and **About** if missing; disabling it removes **Chat**, and removes **About** only if no other tabs remain. Whenever the resulting scopes include **personal** (including via **copilot**), a missing **Chat** tab is added first to match Teams' implicit Chat-first order. An explicitly positioned **Chat** tab keeps its position. Custom tabs and their relative order are preserved. Existing `supportsChannelFeatures` declarations are unchanged.
 
 ### webApplicationInfo (SSO)
 
