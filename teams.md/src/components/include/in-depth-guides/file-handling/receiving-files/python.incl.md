@@ -1,3 +1,29 @@
+<!-- download-credential -->
+
+The SDK uses the first of these settings that's set:
+
+1. `MANAGED_IDENTITY_CLIENT_ID`: a managed identity. Set it to the `CLIENT_ID` value when the bot's app is itself a user-assigned managed identity. Set it to another managed identity's client ID, or to `system` for the system-assigned identity, to use that managed identity through a federated identity credential (FIC).
+2. A certificate: `CLIENT_CERTIFICATE_PATH`, a PEM or PFX file, or `CLIENT_CERTIFICATE_BASE64`, a base64-encoded PFX. If both are set, the path is used. Set `CLIENT_CERTIFICATE_PASSWORD` if the key or the PFX is encrypted.
+3. The `token` option.
+
+For example, a bot that uses a client secret can add FIC for file downloads:
+
+```env
+CLIENT_ID=your-client-id-here
+CLIENT_SECRET=your-client-secret-here
+TENANT_ID=your-tenant-id
+MANAGED_IDENTITY_CLIENT_ID=your-managed-identity-client-id-here
+# Or, instead of FIC, a certificate:
+# CLIENT_CERTIFICATE_PATH=./certs/bot.pem
+```
+
+- The bot keeps using `CLIENT_SECRET` for its other tokens.
+- The certificate is used only for file downloads, and only when `MANAGED_IDENTITY_CLIENT_ID` isn't set.
+- To send the certificate chain, for subject name and issuer authentication, set `SEND_X5C=true`.
+- A bot that authenticates with its own managed identity, with no `CLIENT_SECRET`, needs nothing more.
+- If the `token` option returns a token issued for a client secret, the SDK doesn't send it and logs a warning.
+- In code, these are the `managed_identity_client_id`, `client_certificate_path`, `client_certificate_base64`, `client_certificate_password`, `send_x5c`, and `token` options.
+
 <!-- accessing-files -->
 
 ```python
@@ -107,8 +133,10 @@ await downloaded.save_as("./copy.bin") # write to disk, no re-fetch
 from microsoft_teams.apps import (
     FileAccessError,
     FileCredentialError,
+    FileDownloadError,
     FileError,
     FileScopeNotSupportedError,
+    FileSharePointTokenError,
     FileUrlExpiredError,
     InlineImageAccessError,
     InlineImageTransformationError,
@@ -134,10 +162,51 @@ except InlineImageAccessError as err:
     await ctx.reply(f"Could not read that pasted image as {err.actor or 'the identity used'}: the service returned {err.status}.")
 except FileScopeNotSupportedError as err:
     await ctx.reply(f"Downloading files from {err.scope} conversations is not supported yet.")
+except FileSharePointTokenError as err:
+    # No request was sent. err.reason says what to fix in the bot's download credential.
+    await ctx.reply(f"Could not download that file: the bot has no SharePoint token ({err.reason}).")
+except FileDownloadError as err:
+    if err.reason == "throttled":
+        await ctx.reply("The file service is busy. Try again later.")
+    else:
+        await ctx.reply(f"Could not download that file: the service returned {err.status}.")
 except FileError:
     # Any future inbound-file failure lands here rather than escaping unhandled.
     await ctx.reply("That file could not be read.")
 ```
+
+<!-- telemetry -->
+
+The SDK records downloads with the OpenTelemetry API, through a tracer and a meter named `Microsoft.Teams.Apps`. It records nothing until your app sets global tracer and meter providers with exporters, for example from the `opentelemetry-sdk` package.
+
+| Name | Type | What it records |
+|---|---|---|
+| `microsoft.teams.files.download` | Span | A download from a file's download URL |
+| `microsoft.teams.auth.outbound` | Span | The SharePoint token request, as a child of the download span |
+| `microsoft.teams.files.download.requests` | Counter | Requests sent to a download URL, plus downloads stopped without a SharePoint token |
+| `microsoft.teams.auth.credentials` | Gauge | At startup, the kinds of credential the bot uses for its own tokens and for file downloads |
+| `microsoft.teams.auth.app_token.client_secret_sharepoint` | Counter | Tokens issued for a client secret that `get_app_token()` returned for a SharePoint scope |
+
+The download span and the requests counter have these attributes:
+
+| Attribute | Values |
+|---|---|
+| `files.download.token` | `sent` or `not_sent` |
+| `files.download.stopped` | Whether the download stopped before sending a request |
+| `files.download.no_token_reason` | `no_credential`, `agentic_identity`, `credential_failed`, `no_tenant`, `client_secret_token`, or `not_sharepoint` |
+| `files.download.url.pre_authorized` | Whether the URL is pre-authorized, so it works without a token |
+| `files.download.url.expired` | After a `401` or `403`, whether the link had expired: `true`, `false`, or `unknown` when the SDK can't tell. `true` is reported as an expired link, and so is `unknown` when no token was sent. |
+| `files.download.error_reason` | `expired`, `refused`, `not_found`, `throttled`, `failed`, `network` when no response arrived, or `cancelled` when the download was cancelled |
+| `auth.credential.kind` | `certificate`, `federated_identity`, `managed_identity`, `token_function`, or `none` |
+| `http.response.status_code` | The response's status |
+
+The download span also has `files.download.error_code`, the service's error code when the response gives one.
+
+On an agentic user's turn, the file is read through Graph, which has no download span and isn't counted in the requests counter.
+
+The token request span has `auth.credential.kind`, `auth.tenant.source` (`attachment` or `conversation`), `auth.token.result` (`acquired`, `none`, or `failed`), and `auth.error.code` when Entra returns one.
+
+The credentials gauge has one point for the bot's own tokens and one for file downloads, with `auth.credential.use` set to `main` or `sharepoint`, and `auth.credential.kind`. The main credential's kind can also be `client_secret`. A certificate also has `auth.certificate.source`: `pem`, `pfx`, or `base64`.
 
 <!-- raw-attachment -->
 
@@ -145,8 +214,7 @@ except FileError:
 file = await ctx.files.first()
 
 if file:
-    # `raw` is the untyped wire attachment: the escape hatch when you need a
-    # field the typed surface does not expose. Here we log the whole attachment
-    # to inspect exactly what the platform sent.
-    ctx.logger.debug("raw file attachment: %s", file.raw)
+    # `raw` is the attachment as the platform sent it. Read the field you need
+    # rather than logging it whole, because it holds the file's URLs.
+    ctx.logger.debug("file attachment content type: %s", file.raw.content_type)
 ```

@@ -63,3 +63,7 @@ MANAGED_IDENTITY_CLIENT_ID=system
 # Do not set CLIENT_SECRET
 TENANT_ID=your-tenant-id
 ```
+
+<!-- download-credential -->
+
+If `CLIENT_SECRET` is set together with `MANAGED_IDENTITY_CLIENT_ID` or a certificate setting, the bot uses the client secret for its own tokens and the managed identity or certificate only for file downloads.

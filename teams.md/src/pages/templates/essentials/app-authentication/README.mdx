@@ -38,6 +38,10 @@ The Teams SDK automatically detects which authentication method to use based on 
 | set | not_set | set (different from CLIENT_ID) | Federated Identity Credentials (UMI) |
 | set | not_set | "system" | Federated Identity Credentials (System Identity) |
 
+A traditional bot that authenticates with a client secret needs a certificate, a federated identity credential, or a managed identity to download files that users send it. See [Configure a download credential](../../in-depth-guides/file-handling/receiving-files#configure-a-download-credential-for-traditional-bots).
+
+<LanguageInclude section="download-credential" />
+
 <Language language="csharp">
 
 :::info[SDK 2.1]

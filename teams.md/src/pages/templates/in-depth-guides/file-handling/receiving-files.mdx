@@ -2,7 +2,7 @@
 sidebar_position: 2
 title: 'Receiving Files'
 sidebar_label: 'Receiving Files'
-summary: Read files a user attaches to a message in your Teams app. List attached files on an incoming message, download or stream their bytes, and handle expired links and unsupported scopes.
+summary: Read files a user attaches to a message in your Teams app. List attached files on an incoming message, configure the credential traditional bots need for downloads, download or stream their bytes, and handle expired links, failed downloads and unsupported scopes.
 languages: ['python', 'typescript', 'csharp']
 suppressLanguageIncludeWarning: true
 ---
@@ -11,7 +11,7 @@ suppressLanguageIncludeWarning: true
 
 Teams users can send files to agents by attaching them to chat messages. When users send files to an agent in 1:1 chat, or to an agentic user in a group chat or channel, they arrive as part of the context of the received message activity. <LanguageInclude content={{"typescript": "`ctx.files`", "python": "`ctx.files`", "csharp": "`context.Files`"}} /> provides lazy access to the metadata and bytes of each attached file.
 
-An attached file is not delivered inline with the message. Teams stores the file in OneDrive or SharePoint and hands your agent a small metadata attachment describing it, including a short-lived, pre-authorized URL in personal scopes for traditional bots, while agentic users must make a Graph call via the `contentUrl`. Reading the contents means fetching the bytes from either URL over the network, so the download itself is deferred until explicitly called.
+An attached file is not delivered inline with the message. Teams stores the file in OneDrive or SharePoint and hands your agent a small metadata attachment describing it. In personal scopes, a traditional bot's attachment includes a short-lived download URL, which the SDK fetches with a SharePoint token for the bot (see [Configure a download credential](#configure-a-download-credential-for-traditional-bots)). An agentic user reads the file through Microsoft Graph, using its `contentUrl`. Reading the contents means fetching the bytes over the network, so the download itself is deferred until explicitly called.
 
 This API covers file downloads in **personal (1:1) chats** for every agent. Agentic users can also download files in **group chats** and **channels** starting in version 2.2.0; traditional bots don't receive files there. See [Conversation scope support](#conversation-scope-support).
 
@@ -28,6 +28,26 @@ Teams only offers users the option to attach a file in 1:1 with a bot when your 
   }
 ]
 ```
+
+## Configure a download credential for traditional bots
+
+In personal chats, a traditional bot downloads a file by sending a SharePoint token for the bot with the request. SharePoint doesn't support tokens issued for a client secret for file downloads, so use a certificate, a federated identity credential (FIC), or a managed identity for downloads. The bot can keep using a client secret for everything else.
+
+:::note
+Starting March 1, 2027, download URLs need the bot's own access token. Starting January 15, 2027, add the `File.ReadSelected.User` RSC permission if the bot only downloads files, or `File.ReadWriteSelected.User` if it uploads files, under `authorization.permissions.resourceSpecific` in the app manifest. See [Update an existing bot to authenticate file requests](https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/bots-filesv4#update-an-existing-bot-to-authenticate-file-requests).
+:::
+
+<LanguageInclude section="download-credential" />
+
+The certificate must use an RSA key. See [Create a self-signed certificate](https://learn.microsoft.com/en-us/entra/identity-platform/howto-create-self-signed-certificate).
+
+If the bot has none of these, or can't get a token with it, the SDK still fetches a pre-authorized download URL, which works without a token. Any other download fails with <LanguageInclude content={{"typescript": "`FileSharePointTokenError`", "python": "`FileSharePointTokenError`", "csharp": "`FileSharePointTokenException`"}} />, and no request is sent (see [Handle errors](#handle-errors)). To set up FIC in Azure, see [Federated Identity Credentials Setup](/teams/app-authentication/federated-identity-credentials).
+
+If your bot fetches a `downloadUrl` itself, with a token from <LanguageInclude content={{"typescript": "`app.tokenProvider.getAppToken()`", "python": "`app.token_provider.get_app_token()`", "csharp": "`BotTokenProvider.GetAppTokenAsync()`"}} />, switch to <LanguageInclude content={{"typescript": "`download()`", "python": "`download()`", "csharp": "`DownloadAsync()`"}} />. <LanguageInclude content={{"typescript": "`getAppToken()`", "python": "`get_app_token()`", "csharp": "`GetAppTokenAsync()`"}} /> doesn't use the download credential. It returns a token from the credential the bot uses for its own tokens. If that's a client secret, SharePoint doesn't support the token for file downloads. The SDK logs a warning the first time it returns one for a SharePoint scope.
+
+<LanguageInclude content={{"csharp": "`FileDownloader.OpenFileStreamAsync` is obsolete. It sends no SharePoint token, so it reads only pre-authorized download URLs. Use `DownloadAsync()` on a file from `context.Files` instead."}} />
+
+Agentic users don't need this. They read files through Microsoft Graph with their own credential.
 
 ## Enable file support on the blueprint for agentic users
 
@@ -85,7 +105,7 @@ For large files or streaming pipelines, <LanguageInclude content={{"typescript":
 
 <LanguageInclude section="streaming" />
 
-An <LanguageInclude content={{"typescript": "`IIncomingFile`", "python": "`IncomingFile`", "csharp": "`IncomingFile`"}} /> handle holds no cached bytes: each call to <LanguageInclude content={{"typescript": "`download()`, `text()`, `stream()`, or `saveAs()`", "python": "`download()`, `text()`, `stream()`, or `save_as()`", "csharp": "`DownloadAsync()`, `TextAsync()`, `StreamAsync()`, or `SaveAsAsync()`"}} /> fetches the file again. This matters because a file's download link is short-lived: the URL embeds its own pre-authorized `tempauth` credential, which can expire between reads. To read the same file several ways, call <LanguageInclude content={{"typescript": "`download()`", "python": "`download()`", "csharp": "`DownloadAsync()`"}} /> once and reuse the downloaded file it returns, which is a point-in-time copy whose readers never re-fetch:
+An <LanguageInclude content={{"typescript": "`IIncomingFile`", "python": "`IncomingFile`", "csharp": "`IncomingFile`"}} /> handle holds no cached bytes: each call to <LanguageInclude content={{"typescript": "`download()`, `text()`, `stream()`, or `saveAs()`", "python": "`download()`, `text()`, `stream()`, or `save_as()`", "csharp": "`DownloadAsync()`, `TextAsync()`, `StreamAsync()`, or `SaveAsAsync()`"}} /> fetches the file again. This matters because a file's download link is short-lived and can expire between reads. To read the same file several ways, call <LanguageInclude content={{"typescript": "`download()`", "python": "`download()`", "csharp": "`DownloadAsync()`"}} /> once and reuse the downloaded file it returns, which is a point-in-time copy whose readers never re-fetch:
 
 <LanguageInclude section="reusing-downloaded-file" />
 
@@ -93,37 +113,57 @@ An <LanguageInclude content={{"typescript": "`IIncomingFile`", "python": "`Incom
 
 ## Handle errors
 
-Byte retrieval can fail for a few well-defined reasons. All of them share a common base error, so a single check catches any of them and a new one can be added later without callers changing:
+Byte retrieval can fail for a few well-defined reasons. <LanguageInclude content={{"typescript": "All of them except `FileDownloadError` share a common base error, so a single check catches them and a new one can be added later without callers changing. `FileDownloadError` extends `Error` instead, so `instanceof FileError` doesn't match it:", "python": "All of them except `FileDownloadError` share a common base error, so a single check catches them and a new one can be added later without callers changing. `FileDownloadError` derives from `RuntimeError` instead, so `except FileError` doesn't catch it and `except RuntimeError` does:", "csharp": "All of them except `FileDownloadException` share a common base exception, so a single check catches them and a new one can be added later without callers changing. `FileDownloadException` derives from `HttpRequestException` instead, so `catch (FileException)` doesn't catch it and `catch (HttpRequestException)` does:"}} />
 
 <LanguageInclude section="errors-import" />
 
+:::note[Changes in 2.3.0]
+Starting in 2.3.0, some download failures throw more specific errors. Code that catches the expired-link error, <LanguageInclude content={{"typescript": "`FileUrlExpiredError`", "python": "`FileUrlExpiredError`", "csharp": "`FileUrlExpiredException`"}} />, and asks the user to send the file again keeps working, with these differences:
+
+- A download link that isn't pre-authorized needs a SharePoint token. If the bot can't get one, the SDK doesn't send the request and throws <LanguageInclude content={{"typescript": "`FileSharePointTokenError`", "python": "`FileSharePointTokenError`", "csharp": "`FileSharePointTokenException`"}} />. Sending the file again doesn't help. Fix the bot's [download credential](#configure-a-download-credential-for-traditional-bots) instead.
+- A `401` or `403` on a link sent without a SharePoint token throws the expired-link error, unless the SDK can tell the link hasn't expired. Then it throws <LanguageInclude content={{"typescript": "`FileAccessError`", "python": "`FileAccessError`", "csharp": "`FileAccessException`"}} /> with actor **app**.
+- A `401` or `403` on a link sent with a SharePoint token throws the expired-link error only when the SDK can tell the link has expired. Otherwise it throws <LanguageInclude content={{"typescript": "`FileAccessError`", "python": "`FileAccessError`", "csharp": "`FileAccessException`"}} /> with actor **app**, and sending the file again likely won't help.
+- A download link that gets an error status other than `401` or `403`, such as `404`, `429`, or `5xx`, throws <LanguageInclude content={{"typescript": "`FileDownloadError`. It extends `Error`, so a check for `Error` still catches it.", "python": "`FileDownloadError`. It derives from `RuntimeError`, so a check for `RuntimeError` still catches it.", "csharp": "`FileDownloadException`. It derives from `HttpRequestException`, so a check for `HttpRequestException` still catches it."}} />
+
+The SharePoint token and access errors are <LanguageInclude content={{"typescript": "`FileError`s", "python": "`FileError`s", "csharp": "`FileException`s"}} />, so a check for the common base catches them. The error messages changed too, so check `reason` and `status` rather than the message text.
+:::
+
 | Error | Raised when | Carries |
 |---|---|---|
-| **File URL expired** | The short-lived, pre-authorized download link lapsed before the bytes were fetched. | `reason`: <br/> **first fetch**, the link had already lapsed so no bytes were retrieved; <br /> **re-read**, an earlier download succeeded, but a later read through the same handle came after expiry. Avoid this by downloading once and reusing the downloaded file. |
-| **No Graph credential** | The Graph read an agentic user's file needs was ruled out before the request, because no credential was available. | `actor`<sup><a href="#actor">2</a></sup>: the identity a credential was being resolved for. <br /> `cause`: why acquiring the token failed, when it failed rather than simply returning nothing. |
-| **File access denied** | The Graph read an agentic user's file needs was refused by the storage service. | `status`: `401` when the token itself was rejected, `403` when the identity lacks the grant<sup><a href="#access-denied">1</a></sup>. <br/> `actor`<sup><a href="#actor">2</a></sup>: the identity that was refused. <br /> `details`: what the service said, if anything. |
+| **File URL expired** | SharePoint refused a traditional bot's short-lived download link with a `401` or `403`, and the SDK can tell the link has expired. A link sent without a SharePoint token is also reported as expired, unless the SDK can tell it hasn't expired. | `reason`: <br/> **first fetch**, the link had already expired so no bytes were retrieved; <br /> **re-read**, an earlier download succeeded, but a later read through the same handle came after expiry. Avoid this by downloading once and reusing the downloaded file. |
+| **No SharePoint token** | A traditional bot's download needed a SharePoint token and couldn't get one, so no request was sent. See [Configure a download credential](#configure-a-download-credential-for-traditional-bots). An agentic app's turn without an agentic user never gets a SharePoint token, so a link there that isn't pre-authorized fails with **agentic identity**. | `reason`: <br /> **no credential**, the bot has no credential for file downloads; <br /> **agentic identity**, the turn is from an agentic identity, which never uses the bot's SharePoint token; <br /> **credential failed**, the token request failed. The failure is the error's <LanguageInclude content={{"typescript": "`cause`", "python": "`__cause__`", "csharp": "`InnerException`"}} />. Common causes: the bot's app has no service principal in the file's tenant, or the certificate, federated identity credential or managed identity it uses is missing, expired or doesn't match; <br /> **no tenant**, the SDK couldn't tell which tenant to request the token from<LanguageInclude content={{"typescript": "; <br /> **client secret token**, the `token` option returned a token issued for a client secret, which SharePoint doesn't support for file downloads", "python": "; <br /> **client secret token**, the `token` option returned a token issued for a client secret, which SharePoint doesn't support for file downloads", "csharp": "; <br /> **client secret token**, the token the SDK got was issued for a client secret, which SharePoint doesn't support for file downloads"}} />. |
+| **Download failed** | A traditional bot's download link got an error status other than `401` or `403`. | `reason`: <br /> **not found**, a `404`; <br /> **throttled**, a `429`, or a `503` with a `Retry-After` header; <br /> **failed**, any other error status. <br /> `status`: the HTTP status. <br /> <LanguageInclude content={{"typescript": "`errorCode`", "python": "`error_code`", "csharp": "`ErrorCode`"}} />: the service's error code, when it gave one. <br /> <LanguageInclude content={{"typescript": "`retryAfter`", "python": "`retry_after`", "csharp": "`RetryAfter`"}} />: the `Retry-After` header's value, in seconds or as an HTTP date, when it was given. |
+| **No Graph credential** | The Graph read an agentic user's file needs was ruled out before the request, because no credential was available. This includes an agentic user's turn whose activity is missing its agentic app ID or agentic user ID. | `actor`<sup><a href="#actor">2</a></sup>: the identity a credential was being resolved for. <br /> `cause`: why acquiring the token failed, when it failed rather than simply returning nothing. |
+| **File access denied** | The storage service refused the read: the Graph read an agentic user's file needs, or a traditional bot's download link that SharePoint refused but that wasn't reported as expired: a link sent with a SharePoint token that the SDK can't tell has expired, or a link the SDK can tell hasn't expired. For a traditional bot, sending the file again likely won't help. | `status`: `401` when the token itself was rejected, `403` when the identity lacks the grant<sup><a href="#access-denied">1</a></sup>. <br/> `actor`<sup><a href="#actor">2</a></sup>: the identity that was refused. <br /> `details`: what the service said, if anything. Not set on a traditional bot's download. <br /> <LanguageInclude content={{"typescript": "`errorCode`", "python": "`error_code`", "csharp": "`ErrorCode`"}} />: on a traditional bot's download, SharePoint's error code, when it gave one. |
 | **Inline image could not be converted** | The Teams service could not convert a pasted image for download. See [Formats that cannot be downloaded](./receiving-inline-images#formats-that-cannot-be-downloaded). | `status`: `415`. <br /> `code`: the service's error code, such as `TransformationFailed`, when present. <br /> `details`: what the service said, if anything. <br /> `actor`<sup><a href="#actor">2</a></sup>: the identity the read was attempted as. |
 | **Inline image access denied** | The Bot API refused the token presented for a pasted image. | `status`: `401` when the token itself was rejected, `403` when the identity is not allowed to read the image. <br /> `actor`<sup><a href="#actor">2</a></sup>: the identity that was refused. <br /> `details`: what the service said, if anything. |
-| **File scope not supported** | Download was called on a file from a conversation scope this API does not yet support, meaning anything other than personal, group chat, or channel for an agentic user. A traditional bot receives files only in personal (1:1) chats. | `scope`: the conversation scope. |
+| **File scope not supported** | Download was called on a file from a conversation scope this API does not support: on a traditional bot's turn, anything other than personal; on an agentic user's turn, anything other than personal, group chat, or channel. | `scope`: the conversation scope. |
 
-<sup id="access-denied">1</sup> A **`403`** deliberately collapses causes the SDK cannot differentiate: an unconsented permission, a file the identity was never granted, and an item that does not exist all arrive the same way. There is no separate "file not found" case to branch on; `details` carries the service's own text for diagnosis. In a standard channel, a file picked from OneDrive or SharePoint, rather than uploaded, can be refused this way, because Teams does not grant the agent access to the picked item (see [Group chats and channels](#group-chats-and-channels)). A `401` is a different problem, which is why the status is reported rather than folded in: the token was rejected, so the fix is the token rather than the sharing.
+<sup id="access-denied">1</sup> A **`403`** deliberately collapses causes the SDK cannot differentiate: an unconsented permission, a file the identity was never granted, and an item that does not exist all arrive the same way. `details` carries the service's own text for diagnosis. In a standard channel, a file picked from OneDrive or SharePoint, rather than uploaded, can be refused this way, because Teams does not grant the agent access to the picked item (see [Group chats and channels](#group-chats-and-channels)). A `401` is a different problem, which is why the status is reported rather than folded in: the token was rejected, so the fix is the token rather than the sharing.
 
 <sup id="actor">2</sup> `actor` names which identity the read was attempted as. The SDK chooses it, and today there are two:
 
-- **Agentic user**, chosen whenever the inbound activity carries an agentic identity. An agentic user reads as itself rather than as an app. Its Graph scopes come from its blueprint's inheritable permissions set by a tenant administrator or from a direct grant by a user with permissions to share it.
-- **App**, chosen for every other activity. Graph file retrieval is supported for agentic users, which read as their own identity; an app identity and user-delegated permissions may be used, but are not supported through the SDK at this time.
+- **Agentic user**, chosen on an agentic user's turn, when the inbound activity carries an agentic user ID or role. An agentic app's turn without an agentic user gets no Graph credential and is handled like a traditional bot's turn, without a SharePoint token. An agentic user reads as itself rather than as an app. Its Graph scopes come from its blueprint's inheritable permissions set by a tenant administrator or from a direct grant by a user with permissions to share it.
+- **App**, chosen for every other activity, including a traditional bot's download with its SharePoint token. The SDK reads a file through Graph only on an agentic user's turn, and never reads a file through Graph as the app.
 
-The actor is absent when the failure came before any identity was selected, which is the case when the app has no Graph route configured at all.
+A network failure, such as a connection error, is not one of these and surfaces as the HTTP client's own error. A read through Graph or of a pasted image that gets any other error status, such as a `404`, surfaces as an ordinary <LanguageInclude content={{"typescript": "`Error`", "python": "`RuntimeError`", "csharp": "`HttpRequestException`"}} /> with the status in its message.
 
-A transport or service failure, such as a Graph 5xx, is not one of these and surfaces as an ordinary error.
 
 You may add error handling based on the type of error: 
 
 <LanguageInclude section="errors-handling" />
 
+## Monitor downloads
+
+The SDK records file downloads with OpenTelemetry: which credential a download used, whether it sent a token and, if not, why, and why a download failed. It doesn't send this telemetry anywhere itself. It reaches only the exporters your app configures.
+
+If your app also instruments outgoing HTTP requests, those spans can record each request's full URL, including a file's download URL. Recorded exceptions can also include the URL. Treat those URLs as secrets, and drop or redact URL attributes and exception messages before export.
+
+<LanguageInclude section="telemetry" />
+
 ## Access the raw attachment
 
-Every file the accessor returns retains its original wire attachment on <LanguageInclude content={{"typescript": "`raw`", "python": "`raw`", "csharp": "`Raw`"}} />, for diagnostics or for the rare case where you need a field the typed surface does not expose:
+Every file the accessor returns retains its original wire attachment on <LanguageInclude content={{"typescript": "`raw`", "python": "`raw`", "csharp": "`Raw`"}} />, for diagnostics or for the rare case where you need a field the typed surface does not expose. It holds the file's URLs, so read the field you need rather than logging it whole:
 
 <LanguageInclude section="raw-attachment" />
 
@@ -135,19 +175,15 @@ Listing with <LanguageInclude content={{"typescript": "`list()`", "python": "`li
 
 ### Personal chats
 
-Downloading in personal (1:1) chats depends on the URL the platform sends, not on who is reading. A traditional bot receives a short-lived, pre-authorized download link, which the SDK fetches directly with no token attached.
+Downloading in personal (1:1) chats depends on who is reading. A traditional bot receives a short-lived download link, which the SDK fetches with the bot's SharePoint token. Without a token, it fetches the link only if it's pre-authorized (see [Configure a download credential](#configure-a-download-credential-for-traditional-bots)). A traditional bot never reads a file through Graph, so a file without a download link isn't listed.
 
-An **agentic user** receives no pre-authorized link. Its attachment data carries only a `contentUrl` locating the item in OneDrive or SharePoint, so the SDK resolves the bytes through Microsoft Graph's `/shares` endpoint using the agent's own credential. The call behavior is unchanged from above; only the downloading route underneath differs.
+An **agentic user** reads the file through Microsoft Graph. The SDK resolves the attachment's `contentUrl`, which locates the item in OneDrive or SharePoint, through Graph's `/shares` endpoint using the agent's own credential. A file without a `contentUrl` isn't listed. The call behavior is unchanged from above; only the downloading route underneath differs.
 
 If an agentic user has no usable Graph credential, the read fails with <LanguageInclude content={{"typescript": "`FileCredentialError`", "python": "`FileCredentialError`", "csharp": "`FileCredentialException`"}} />; if the storage service refuses the read, for example because the file isn't shared with the agent, it fails with <LanguageInclude content={{"typescript": "`FileAccessError`", "python": "`FileAccessError`", "csharp": "`FileAccessException`"}} /> (see [Handle errors](#handle-errors)). Both name the identity involved rather than reporting the file as missing.
 
 ### Group chats and channels
 
-:::info[Coming Soon]
-Receiving files as an agentic user in group chats and channels is planned for the next SDK release, version 2.2.0.
-:::
-
-In **group chats** and **channels**, the attachment has the same shape, carrying only a `contentUrl`. The SDK reads it through Graph `/shares` using the agent's own credential. Your handler code is the same too: call <LanguageInclude content={{"typescript": "`list()`", "python": "`list()`", "csharp": "`ListAsync()`"}} /> and then <LanguageInclude content={{"typescript": "`download()`", "python": "`download()`", "csharp": "`DownloadAsync()`"}} />, and the SDK chooses the agent's credential.
+In **group chats** and **channels**, the SDK reads the file the same way, through Graph `/shares` using its `contentUrl` and the agent's own credential. Your handler code is the same too: call <LanguageInclude content={{"typescript": "`list()`", "python": "`list()`", "csharp": "`ListAsync()`"}} /> and then <LanguageInclude content={{"typescript": "`download()`", "python": "`download()`", "csharp": "`DownloadAsync()`"}} />, and the SDK chooses the agent's credential.
 
 Outside personal chats, only messages that @mention the agent reach it, so a file posted without an @mention is never delivered.
 

@@ -39,6 +39,10 @@ HTTP server span                       (auto — ASP.NET Core)
 └─ turn                                (Microsoft.Teams.Core)
    ├─ middleware [n times]             (Microsoft.Teams.Core)
    ├─ handler                          (Microsoft.Teams.Apps)
+   │  └─ files.download                (Microsoft.Teams.Apps — a file download, see below)
+   │     ├─ auth.outbound              (Microsoft.Teams.Apps — the bot's SharePoint token)
+   │     │  └─ HTTP client span        (auto — token endpoint)
+   │     └─ HTTP client span           (auto — SharePoint)
    └─ conversation_client              (Microsoft.Teams.Core)
       ├─ auth.outbound                 (Microsoft.Teams.Core)
       │  └─ HTTP client span           (auto — token endpoint)
@@ -47,9 +51,11 @@ HTTP server span                       (auto — ASP.NET Core)
 
 The `turn` span is enriched with activity type, activity ID, conversation ID, and channel ID.
 
+The `files.download` span covers one download from a file's download URL. It records why a download failed and whether the bot's SharePoint token was sent and, if not, why. [Receiving Files](../file-handling/receiving-files#monitor-downloads) lists its attributes. A read through Graph on an agentic user's turn has no `files.download` span.
+
 ### Metrics
 
-The SDK exposes counters and histograms through two meters:
+The SDK exposes counters, histograms, and a gauge through two meters:
 
 | Metric | Type | Description |
 | --- | --- | --- |
@@ -59,6 +65,9 @@ The SDK exposes counters and histograms through two meters:
 | `teams.middleware.duration` | Histogram (ms) | Per-middleware execution time |
 | `teams.outbound.calls` | Counter | Outbound Bot Service API calls |
 | `teams.outbound.errors` | Counter | Failed outbound calls |
+| `teams.files.download.requests` | Counter | Requests sent to a personal file's download URL, plus downloads stopped because the bot had no SharePoint token |
+| `teams.auth.app_token.client_secret_sharepoint` | Counter | Tokens issued for a client secret that `GetAppTokenAsync` returned for a SharePoint scope. SharePoint doesn't support tokens issued for a client secret for file downloads. |
+| `teams.auth.credentials` | Gauge | The credential kinds the bot has configured for its own tokens and for file downloads |
 
 ### Correlated Logs
 

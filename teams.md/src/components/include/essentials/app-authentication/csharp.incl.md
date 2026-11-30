@@ -199,3 +199,7 @@ For system-assigned identity, omit `ManagedIdentityClientId`:
 
 </TabItem>
 </Tabs>
+
+<!-- download-credential -->
+
+If `AzureAd:ClientCredentials` lists a client secret and also a certificate or a `SignedAssertionFromManagedIdentity` entry, the bot uses the first credential listed for its own tokens, and file downloads skip the client secret and use the other entry.
