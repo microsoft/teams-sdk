@@ -311,9 +311,9 @@ describe('app and agent user create — credential destinations', () => {
   });
 
   it.each([
-    { explicit: false, filename: 'appsettings.Development.json', lineEnding: '\n' },
-    { explicit: true, filename: 'appsettings.json', lineEnding: '\r\n' },
-  ])('agent user create reuses .env credentials for $filename (explicit: $explicit)', async ({ explicit, filename, lineEnding }) => {
+    { json: false, filename: 'appsettings.Development.json', lineEnding: '\n' },
+    { json: true, filename: 'appsettings.json', lineEnding: '\r\n' },
+  ])('agent user create reuses .env credentials for $filename (--env, json: $json)', async ({ json, filename, lineEnding }) => {
     const originalCwd = process.cwd();
     const tempDir = tmpFile('agent-create');
     fs.mkdirSync(path.join(tempDir, 'MyAgent'), { recursive: true });
@@ -344,7 +344,8 @@ describe('app and agent user create — credential destinations', () => {
       await agentUserCreateCommand.parseAsync(
         [
           FAKE_CLIENT_ID, '--no-license', '--usage-location', 'US',
-          ...(explicit ? ['--env', destination, '--json'] : []),
+          '--env', destination,
+          ...(json ? ['--json'] : []),
         ],
         { from: 'user' }
       );
@@ -361,9 +362,9 @@ describe('app and agent user create — credential destinations', () => {
       expect(getAzAccessToken).not.toHaveBeenCalled();
       expect(runCreateAgentIdentity).toHaveBeenCalledWith(
         'Test Agent', FAKE_CLIENT_ID, FAKE_SECRET,
-        expect.objectContaining({ tenantId: FAKE_TENANT_ID }), explicit
+        expect.objectContaining({ tenantId: FAKE_TENANT_ID }), json
       );
-      if (explicit) {
+      if (json) {
         expect(jsonOutput).toEqual(expect.objectContaining({ credentialsFile: destination }));
         expect(jsonOutput).not.toHaveProperty('secretMinted');
       }

@@ -97,8 +97,8 @@ export interface ResolveCredentialDestinationOptions {
  * - Explicit --env path always wins.
  * - Interactive: prompt with C#-aware suggestions, or a free-text path for
  *   non-C# projects.
- * - Non-interactive (default flow): fall back to appsettings.Development.json
- *   for a detected C# project; otherwise undefined (show in terminal / JSON output).
+ * - Non-interactive (default flow): always undefined (show in terminal /
+ *   JSON output) — no implicit write is ever guessed, C# included.
  * - JSON mode never writes implicitly — only an explicit --env path is honored.
  */
 export async function resolveCredentialDestination(
@@ -106,10 +106,9 @@ export async function resolveCredentialDestination(
 ): Promise<string | undefined> {
   if (opts.explicit) return opts.explicit;
 
-  const cwd = opts.cwd ?? process.cwd();
-  const projectDir = detectCsharpProjectDir(cwd);
-
   if (opts.interactive && !opts.json) {
+    const cwd = opts.cwd ?? process.cwd();
+    const projectDir = detectCsharpProjectDir(cwd);
     if (projectDir) {
       return promptCredentialDestination(projectDir);
     }
@@ -118,10 +117,6 @@ export async function resolveCredentialDestination(
         'Path to credentials file, e.g. .env or appsettings.Development.json (leave empty to show in terminal):',
     });
     return custom.trim() || undefined;
-  }
-
-  if (projectDir && !opts.json) {
-    return path.join(projectDir, 'appsettings.Development.json');
   }
 
   return undefined;
