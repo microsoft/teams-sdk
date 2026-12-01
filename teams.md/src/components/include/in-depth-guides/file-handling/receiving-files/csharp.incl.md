@@ -230,7 +230,7 @@ catch (FileDownloadException err)
 }
 catch (FileException)
 {
-    // Any future inbound-file failure lands here rather than escaping unhandled.
+    // A download URL that isn't on SharePoint or OneDrive lands here, and so does any future inbound-file failure.
     await context.ReplyAsync("That file could not be read.", cancellationToken);
 }
 ```

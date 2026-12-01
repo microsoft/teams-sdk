@@ -177,7 +177,7 @@ try {
   } else if (err instanceof FileDownloadError) {
     await send(`Could not download that file: the service returned ${err.status}.`);
   } else if (err instanceof FileError) {
-    // Any future inbound-file failure lands here rather than escaping unhandled.
+    // A download URL that isn't on SharePoint or OneDrive lands here, and so does any future inbound-file failure.
     await send('That file could not be read.');
   }
 }

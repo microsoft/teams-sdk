@@ -171,7 +171,7 @@ except FileDownloadError as err:
     else:
         await ctx.reply(f"Could not download that file: the service returned {err.status}.")
 except FileError:
-    # Any future inbound-file failure lands here rather than escaping unhandled.
+    # A download URL that isn't on SharePoint or OneDrive lands here, and so does any future inbound-file failure.
     await ctx.reply("That file could not be read.")
 ```
 
