@@ -299,13 +299,23 @@ export async function resolveBlueprintCleanupTarget(
   }
 }
 
+/** Polymorphic type annotation Graph returns for an agent blueprint's service principal. */
+const AGENT_IDENTITY_BLUEPRINT_PRINCIPAL_TYPE = '#microsoft.graph.agentIdentityBlueprintPrincipal';
+
+/** Returns `undefined` only for the lookup's own "not found" error; rethrows anything else (403s, throttling, etc). */
+async function lookupOrUndefinedIfNotFound<T>(lookup: () => Promise<T>, notFoundPrefix: string): Promise<T | undefined> {
+  try {
+    return await lookup();
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith(notFoundPrefix)) return undefined;
+    throw error;
+  }
+}
+
 /**
- * Resolves `blueprint delete`'s cleanup target for a blueprint ID given on
- * the command line. Unlike `resolveBlueprintCleanupTarget`, the application
- * and service principal are looked up independently and either is allowed
- * to be missing (treated as already deleted), so a retry after a partial
- * failure (e.g. the application was deleted but the service principal
- * delete then failed) can still find and finish off whatever is left.
+ * Resolves `blueprint delete`'s target, tolerating either the app or
+ * service principal already being gone (partial prior delete). Validates
+ * each found resource's `@odata.type` so a non-blueprint ID is rejected.
  */
 export async function resolveBlueprintDeleteTarget(
   blueprintId: string,
@@ -323,8 +333,8 @@ export async function resolveBlueprintDeleteTarget(
   );
 
   const [app, principal] = await Promise.all([
-    getAadAppByClientId(adminToken, blueprintId).catch(() => undefined),
-    getServicePrincipalByAppId(adminToken, blueprintId).catch(() => undefined),
+    lookupOrUndefinedIfNotFound(() => getAadAppByClientId(adminToken, blueprintId), 'No AAD app found'),
+    lookupOrUndefinedIfNotFound(() => getServicePrincipalByAppId(adminToken, blueprintId), 'No service principal found'),
   ]);
 
   if (!app && !principal) {
@@ -332,6 +342,22 @@ export async function resolveBlueprintDeleteTarget(
       'AGENT_BLUEPRINT_NOT_FOUND',
       `Could not find an agent blueprint application or service principal with ID '${blueprintId}'.`,
       'Verify the blueprint ID is correct, or it may already be fully deleted.'
+    );
+  }
+
+  if (app && app['@odata.type'] !== '#microsoft.graph.agentIdentityBlueprint') {
+    throw new CliError(
+      'AGENT_BLUEPRINT_NOT_FOUND',
+      `The application '${blueprintId}' is not an Agent 365 blueprint.`,
+      'Verify the blueprint ID is correct.'
+    );
+  }
+
+  if (!app && principal && principal['@odata.type'] !== AGENT_IDENTITY_BLUEPRINT_PRINCIPAL_TYPE) {
+    throw new CliError(
+      'AGENT_BLUEPRINT_NOT_FOUND',
+      `The service principal for '${blueprintId}' is not an Agent 365 blueprint principal.`,
+      'Verify the blueprint ID is correct.'
     );
   }
 

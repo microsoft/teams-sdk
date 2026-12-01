@@ -467,13 +467,18 @@ async function assignSpecificLicense(
   // Re-running `user update --license <same SKU>` on a user who already holds it shouldn't fail
   // for lack of free seats -- no additional seat is actually needed.
   const assignedSkuIds = await getAssignedLicenseSkuIds(adminToken, userId);
-  if (sku.consumedUnits >= sku.enabledUnits && !assignedSkuIds.includes(sku.skuId)) {
+  const alreadyAssigned = assignedSkuIds.includes(sku.skuId);
+  if (sku.consumedUnits >= sku.enabledUnits && !alreadyAssigned) {
     spinner.error({ text: `${sku.skuPartNumber} has no available seats.` });
     throw new CliError(
       'AGENT_LICENSE_NOT_FOUND',
       `License ${sku.skuPartNumber} has no available seats (${sku.consumedUnits} of ${sku.enabledUnits} used).`,
       'Free up a seat or pick a different SKU.'
     );
+  }
+  if (alreadyAssigned) {
+    spinner.success({ text: `${sku.skuPartNumber} already assigned.` });
+    return { licenseAssigned: true, licenseSkuPartNumber: sku.skuPartNumber };
   }
   spinner.success({ text: `${sku.skuPartNumber} found with an available seat.` });
 

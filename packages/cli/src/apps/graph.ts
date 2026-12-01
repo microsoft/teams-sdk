@@ -86,7 +86,10 @@ export async function getAadAppByClientId(token: string, clientId: string): Prom
  * when resolving an existing blueprint by ID (e.g. `teams agent user
  * create <blueprintId>` run outside the folder that originally created it).
  */
-export async function getServicePrincipalByAppId(token: string, appId: string): Promise<{ id: string }> {
+export async function getServicePrincipalByAppId(
+  token: string,
+  appId: string
+): Promise<{ id: string; '@odata.type'?: string }> {
   const response = await apiFetch(`${GRAPH_BASE_URL}/servicePrincipals?$filter=appId eq '${appId}'`, {
     headers: { Authorization: authHeader(token) },
   });
@@ -96,7 +99,7 @@ export async function getServicePrincipalByAppId(token: string, appId: string): 
     throw new Error(`Failed to look up service principal: ${response.status} ${error}`);
   }
 
-  const data = (await response.json()) as { value: { id: string }[] };
+  const data = (await response.json()) as { value: { id: string; '@odata.type'?: string }[] };
   if (data.value.length === 0) {
     throw new Error(`No service principal found for appId ${appId}`);
   }
