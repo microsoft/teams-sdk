@@ -22,7 +22,7 @@ import {
   type SubscribedSku,
 } from '../../../apps/graph.js';
 import { getAzAccessToken } from '../../../utils/az.js';
-import { readEnvValue } from '../../../utils/env.js';
+import { readCredentialValue } from '../../../utils/env.js';
 import { CliError } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
 import { isAutoConfirm, isInteractive } from '../../../utils/interactive.js';
@@ -61,12 +61,16 @@ function suggestionForUserCommandFailure(message: string): string {
 /**
  * Fast path: reuse the client secret already on disk from a prior `teams
  * agent blueprint create` run in this folder, if it's for the same
- * blueprint. Returns undefined on any mismatch/missing file so the caller
- * falls back to minting a fresh secret.
+ * blueprint. Checks `credentialPath` (the resolved destination for *this*
+ * run, e.g. an `appsettings.Development.json`) first, since that's where a
+ * C# project's secret actually lives; falls back to root `.env` for
+ * older/plain-JS projects that still write there. Returns undefined on any
+ * mismatch/missing file so the caller falls back to minting a fresh secret.
  */
 function tryReadLocalBlueprintSecret(
   cwd: string,
-  blueprintId: string
+  blueprintId: string,
+  credentialPath: string | undefined
 ): Pick<
   ResolvedBlueprint,
   'agentBlueprintObjectId' | 'agentBlueprintServicePrincipalObjectId' | 'agentBlueprintName' | 'clientSecret'
@@ -79,37 +83,42 @@ function tryReadLocalBlueprintSecret(
   } catch {
     return undefined;
   }
-  // config.json and .env can drift independently, so check both against blueprintId.
+  // config.json and the credentials file can drift independently, so check both against blueprintId.
   if (config.agentBlueprintId !== blueprintId) return undefined;
 
-  const envPath = join(cwd, '.env');
-  const envClientId = readEnvValue(envPath, 'CLIENT_ID');
-  if (envClientId !== blueprintId) return undefined;
+  const candidatePaths = [...new Set([credentialPath, join(cwd, '.env')].filter((p): p is string => !!p))];
+  for (const path of candidatePaths) {
+    const clientId = readCredentialValue(path, 'CLIENT_ID');
+    if (clientId !== blueprintId) continue;
 
-  const clientSecret = readEnvValue(envPath, 'CLIENT_SECRET');
-  if (!clientSecret) return undefined;
+    const clientSecret = readCredentialValue(path, 'CLIENT_SECRET');
+    if (!clientSecret) continue;
 
-  return {
-    agentBlueprintObjectId: config.agentBlueprintObjectId,
-    agentBlueprintServicePrincipalObjectId: config.agentBlueprintServicePrincipalObjectId,
-    agentBlueprintName: config.agentBlueprintName,
-    clientSecret,
-  };
+    return {
+      agentBlueprintObjectId: config.agentBlueprintObjectId,
+      agentBlueprintServicePrincipalObjectId: config.agentBlueprintServicePrincipalObjectId,
+      agentBlueprintName: config.agentBlueprintName,
+      clientSecret,
+    };
+  }
+  return undefined;
 }
 
 /**
  * Resolves the client secret for an already-existing blueprint. Graph only
  * returns a secret's value at creation time, so if there's no local secret
  * for this blueprint, mints a brand new one instead of asking the user to
- * supply one. The caller persists it to `.env` for the next run's fast path.
+ * supply one. The caller persists it to `credentialPath` for the next run's
+ * fast path.
  */
 export async function resolveExistingBlueprint(
   blueprintId: string,
   cwd: string,
   account: AccountInfo,
-  silent: boolean
+  silent: boolean,
+  credentialPath?: string
 ): Promise<ResolvedBlueprint> {
-  const local = tryReadLocalBlueprintSecret(cwd, blueprintId);
+  const local = tryReadLocalBlueprintSecret(cwd, blueprintId, credentialPath);
   if (local) {
     return { agentBlueprintId: blueprintId, secretMinted: false, ...local };
   }

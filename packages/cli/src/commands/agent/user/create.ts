@@ -320,7 +320,7 @@ export async function runAgentUserCreate(
   }
 
   if (resolvedBlueprintId) {
-    const resolved = await resolveExistingBlueprint(resolvedBlueprintId, cwd, account, silent);
+    const resolved = await resolveExistingBlueprint(resolvedBlueprintId, cwd, account, silent, credentialPath);
     agentName = resolved.agentBlueprintName;
     agentBlueprintId = resolved.agentBlueprintId;
     agentBlueprintObjectId = resolved.agentBlueprintObjectId;
@@ -412,12 +412,20 @@ export async function runAgentUserCreate(
       usageLocationOption,
       (created) => {
         agenticUserCreated = true;
-        appendAgentUser(cwd, {
-          agentIdentityId: identity.agentIdentityId,
-          agenticUserId: created.agenticUserId,
-          agenticUserName,
-          userPrincipalName: created.userPrincipalName,
-        });
+        try {
+          appendAgentUser(cwd, {
+            agentIdentityId: identity.agentIdentityId,
+            agenticUserId: created.agenticUserId,
+            agenticUserName,
+            userPrincipalName: created.userPrincipalName,
+          });
+        } catch (error) {
+          throw new CliError(
+            'AGENT_CONFIG_WRITE_FAILED',
+            `Agentic user ${created.agenticUserId} (${created.userPrincipalName}) and identity ${identity.agentIdentityId} were created, but recording them locally failed: ${error instanceof Error ? error.message : String(error)}`,
+            `Fix the local write issue and record these IDs in agent.generated.config.json. Do not rerun creation with the same name -- the user already exists; use \`teams agent user update ${created.agenticUserId}\` to finish setup, or \`teams agent user delete ${created.agenticUserId}\` to remove the created resources.`
+          );
+        }
       }
     );
   } catch (error) {

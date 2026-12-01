@@ -73,6 +73,73 @@ export function writeEnvFile(filePath: string, values: EnvValues): void {
   fs.writeFileSync(resolvedPath, lines.join('\n').trim() + '\n');
 }
 
+/** Reads a single top-level value out of a JSON object, returning `undefined` on any parse/shape mismatch. */
+function tryReadJsonValue(filePath: string, dotPath: string[]): string | undefined {
+  const resolvedPath = path.resolve(filePath);
+  if (!fs.existsSync(resolvedPath)) return undefined;
+
+  let json: unknown;
+  try {
+    json = JSON.parse(fs.readFileSync(resolvedPath, 'utf-8'));
+  } catch {
+    return undefined;
+  }
+
+  let value: unknown = json;
+  for (const key of dotPath) {
+    if (typeof value !== 'object' || value === null) return undefined;
+    value = (value as Record<string, unknown>)[key];
+  }
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * Reads a single CLIENT_ID/CLIENT_SECRET/TENANT_ID-equivalent value back out
+ * of `filePath`, dispatching on file type the same way {@link writeCredentials}
+ * dispatches on write -- appsettings.*.json's `AzureAd` shape,
+ * launchSettings.json's profile env vars, other .json's `Teams` shape, or a
+ * plain `.env`. Used to recover a blueprint's client secret from whichever
+ * destination it was actually written to, not just `.env`.
+ */
+export function readCredentialValue(filePath: string, key: keyof EnvValues): string | undefined {
+  if (isAppSettingsFile(filePath)) {
+    const dotPath =
+      key === 'CLIENT_ID'
+        ? ['AzureAd', 'ClientId']
+        : key === 'TENANT_ID'
+          ? ['AzureAd', 'TenantId']
+          : ['AzureAd', 'ClientCredentials', '0', 'ClientSecret'];
+    return tryReadJsonValue(filePath, dotPath);
+  }
+  if (isLaunchSettingsFile(filePath)) {
+    const resolvedPath = path.resolve(filePath);
+    if (!fs.existsSync(resolvedPath)) return undefined;
+    let json: unknown;
+    try {
+      json = JSON.parse(fs.readFileSync(resolvedPath, 'utf-8'));
+    } catch {
+      return undefined;
+    }
+    if (typeof json !== 'object' || json === null) return undefined;
+    const profilesObj = (json as Record<string, unknown>).profiles;
+    if (typeof profilesObj !== 'object' || profilesObj === null) return undefined;
+    const firstKey = Object.keys(profilesObj)[0];
+    if (!firstKey) return undefined;
+    const profile = (profilesObj as Record<string, unknown>)[firstKey];
+    if (typeof profile !== 'object' || profile === null) return undefined;
+    const envVars = (profile as Record<string, unknown>).environmentVariables;
+    if (typeof envVars !== 'object' || envVars === null) return undefined;
+    const envKey = key === 'CLIENT_ID' ? 'Teams__ClientId' : key === 'TENANT_ID' ? 'Teams__TenantId' : 'Teams__ClientSecret';
+    const value = (envVars as Record<string, unknown>)[envKey];
+    return typeof value === 'string' ? value : undefined;
+  }
+  if (isJsonFile(filePath)) {
+    const jsonKey = key === 'CLIENT_ID' ? 'ClientId' : key === 'TENANT_ID' ? 'TenantId' : 'ClientSecret';
+    return tryReadJsonValue(filePath, ['Teams', jsonKey]);
+  }
+  return readEnvValue(filePath, key);
+}
+
 export function writeJsonCredentials(filePath: string, values: EnvValues): void {
   const resolvedPath = path.resolve(filePath);
 
