@@ -120,6 +120,17 @@ export async function resolveExistingBlueprint(
 ): Promise<ResolvedBlueprint> {
   const local = tryReadLocalBlueprintSecret(cwd, blueprintId, credentialPath);
   if (local) {
+    for (const path of [credentialPath, join(cwd, '.env')]) {
+      if (!path || readCredentialValue(path, 'CLIENT_ID') !== blueprintId) continue;
+      const credentialTenantId = readCredentialValue(path, 'TENANT_ID');
+      if (credentialTenantId && credentialTenantId.toLowerCase() !== account.tenantId.toLowerCase()) {
+        throw new CliError(
+          'TENANT_MISMATCH',
+          `Blueprint credentials in ${path} belong to tenant ${credentialTenantId}, not the signed-in tenant ${account.tenantId}.`,
+          'Sign in to the recorded tenant with both `teams login` and `az login`, or use a different project folder.'
+        );
+      }
+    }
     return { agentBlueprintId: blueprintId, secretMinted: false, ...local };
   }
 
