@@ -1,7 +1,7 @@
 import { input } from '@inquirer/prompts';
 import { Command } from 'commander';
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import pc from 'picocolors';
 import {
   AGENT_GITIGNORE_ENTRIES,
@@ -13,12 +13,18 @@ import {
   type AgentGeneratedConfig,
 } from '../../../apps/agent-config.js';
 import { detectCsharpProjectDir, resolveCredentialDestination } from '../../../utils/credential-destination.js';
-import { isAppSettingsFile, writeAzureAdCredentials, writeCredentials } from '../../../utils/env.js';
+import { outputCredentials } from '../../../utils/env.js';
 import { CliError, wrapAction } from '../../../utils/errors.js';
 import { confirmAction, isInteractive } from '../../../utils/interactive.js';
 import { outputJson } from '../../../utils/json-output.js';
 import { logger } from '../../../utils/logger.js';
-import { requireAgentAccount, resolveAgentName, resolveGraphPermissionsDefault } from '../shared.js';
+import {
+  requireAgentAccount,
+  resolveAgentName,
+  resolveGraphPermissionsDefault,
+  writeAgentCredentials,
+  type AgentCredentials,
+} from '../shared.js';
 import { assertHttpsEndpoint, registerAgentBlueprintEndpoint, runCreateAgentBlueprint } from './actions.js';
 
 export interface AgentBlueprintCreateOptions {
@@ -29,7 +35,7 @@ export interface AgentBlueprintCreateOptions {
   permissions?: string;
   /** [OPTIONAL] Working directory for the generated config file. Defaults to process.cwd(). */
   cwd?: string;
-  /** [OPTIONAL] Additional credentials file to write alongside the root `.env` (e.g. a C# project's `appsettings.json`). */
+  /** [OPTIONAL] Path to write CLIENT_ID/CLIENT_SECRET/TENANT_ID to (.env or a C# project's `appsettings.json`). Printed to the terminal/JSON output instead when omitted. */
   env?: string;
 }
 
@@ -39,10 +45,10 @@ export interface AgentBlueprintCreateOutput {
   managedIdentityPrincipalId: string;
   messagingEndpoint?: string;
   generatedConfigPath: string;
-  /** .env path where CLIENT_ID/CLIENT_SECRET/TENANT_ID were written for the Teams SDK app. */
-  envPath: string;
-  /** Additional language-specific file the credentials were also written to (e.g. a C# project's `appsettings.json`), when different from `.env`. */
+  /** File CLIENT_ID/CLIENT_SECRET/TENANT_ID were written to, when a destination was chosen (.env, appsettings.json, etc). */
   credentialsFile?: string;
+  /** CLIENT_ID/CLIENT_SECRET/TENANT_ID, present only when no credentialsFile destination was chosen (shown in the terminal/JSON output instead). */
+  credentials?: AgentCredentials;
   /** Microsoft Graph delegated scopes granted and made inheritable, if any were requested via --permissions. */
   graphPermissions?: string[];
 }
@@ -78,8 +84,8 @@ async function assertNoExistingConfig(cwd: string, silent: boolean): Promise<voi
 export function toAgentBlueprintCreateOutput(
   config: AgentGeneratedConfig,
   generatedConfigPath: string,
-  envPath: string,
-  credentialsFile?: string
+  credentialPath: string | undefined,
+  credentials: AgentCredentials
 ): AgentBlueprintCreateOutput {
   return {
     agentBlueprintId: config.agentBlueprintId,
@@ -87,17 +93,15 @@ export function toAgentBlueprintCreateOutput(
     managedIdentityPrincipalId: config.agentBlueprintServicePrincipalObjectId,
     ...(config.messagingEndpoint ? { messagingEndpoint: config.messagingEndpoint } : {}),
     generatedConfigPath,
-    envPath,
-    ...(credentialsFile ? { credentialsFile } : {}),
+    ...(credentialPath ? { credentialsFile: credentialPath } : { credentials }),
     ...(config.graphPermissions?.length ? { graphPermissions: config.graphPermissions } : {}),
   };
 }
 
 /**
- * `teams agent user create` writes credentials to `.env` by default, which
- * a C# project never reads (it loads `appsettings.json` instead). When `cwd`
- * looks like a C# project, point the tip at it with `--env` so the
- * credentials actually land somewhere the project picks up.
+ * In a C# project, `appsettings.json` is what actually gets read at
+ * runtime, not `.env`. When `cwd` looks like one, point the tip at it with
+ * `--env` so the credentials land somewhere the project picks up.
  */
 function agentUserCreateHintFor(agentBlueprintId: string, cwd: string): string {
   const csharpProjectDir = detectCsharpProjectDir(cwd);
@@ -119,9 +123,10 @@ function renderAgentBlueprintCreateResult(output: AgentBlueprintCreateOutput, cw
     );
   }
   logger.info(`${pc.dim('Generated config:')} ${output.generatedConfigPath}`);
-  logger.info(`${pc.dim('Teams SDK credentials:')} ${output.envPath} ${pc.dim('(CLIENT_ID/CLIENT_SECRET/TENANT_ID)')}`);
   if (output.credentialsFile) {
-    logger.info(`${pc.dim('Credentials file:')} ${output.credentialsFile}`);
+    logger.info(
+      `${pc.dim('Teams SDK credentials:')} ${output.credentialsFile} ${pc.dim('(CLIENT_ID/CLIENT_SECRET/TENANT_ID)')}`
+    );
   }
   if (output.graphPermissions?.length) {
     logger.info(`${pc.dim('Inheritable Microsoft Graph permissions:')} ${output.graphPermissions.join(', ')}`);
@@ -132,6 +137,9 @@ function renderAgentBlueprintCreateResult(output: AgentBlueprintCreateOutput, cw
       agentUserCreateHintFor(output.agentBlueprintId, cwd)
     )}.`
   );
+  if (output.credentials) {
+    outputCredentials(undefined, output.credentials, 'Teams SDK credentials:');
+  }
 }
 
 export async function runAgentBlueprintCreate(
@@ -168,29 +176,17 @@ export async function runAgentBlueprintCreate(
     completedAt: new Date().toISOString(),
   };
 
-  const envPath = join(cwd, '.env');
-  const credentials = {
+  const credentials: AgentCredentials = {
     CLIENT_ID: blueprint.agentBlueprintId,
     CLIENT_SECRET: blueprint.agentBlueprintClientSecret,
     TENANT_ID: account.tenantId,
   };
-  const extraCredentialPath =
-    credentialPath && resolve(credentialPath) !== resolve(envPath) ? credentialPath : undefined;
   try {
     writeGeneratedConfig(cwd, config);
-    writeCredentials(envPath, credentials);
-    if (extraCredentialPath) {
-      // C# appsettings files need the AzureAd shape (see csharp.ts's mapBaseEnvVars), not the
-      // generic Teams shape writeCredentials() uses for other JSON files.
-      if (isAppSettingsFile(extraCredentialPath)) {
-        writeAzureAdCredentials(extraCredentialPath, credentials);
-      } else {
-        writeCredentials(extraCredentialPath, credentials);
-      }
-    }
-    ensureGitignoreEntries(cwd, ['.env', ...AGENT_GITIGNORE_ENTRIES]);
-    if (extraCredentialPath) {
-      ensureCredentialFileIgnored(cwd, extraCredentialPath);
+    writeAgentCredentials(credentialPath, credentials);
+    ensureGitignoreEntries(cwd, AGENT_GITIGNORE_ENTRIES);
+    if (credentialPath) {
+      ensureCredentialFileIgnored(cwd, credentialPath);
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -209,7 +205,7 @@ export async function runAgentBlueprintCreate(
     config.messagingEndpoint = endpoint;
   }
 
-  const output = toAgentBlueprintCreateOutput(config, getGeneratedConfigPath(cwd), envPath, extraCredentialPath);
+  const output = toAgentBlueprintCreateOutput(config, getGeneratedConfigPath(cwd), credentialPath, credentials);
 
   if (options.json) {
     outputJson(output);

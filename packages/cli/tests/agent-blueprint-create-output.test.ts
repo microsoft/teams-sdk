@@ -9,7 +9,7 @@ vi.mock('../src/utils/config.js', () => ({
   getConfig: vi.fn(),
 }));
 
-const ENV_PATH = '/work/.env';
+const CREDENTIALS = { CLIENT_ID: 'bp-1', CLIENT_SECRET: 'secret', TENANT_ID: 'tenant-1' };
 const CONFIG_PATH = '/work/agent.generated.config.json';
 
 function baseConfig(overrides: Partial<AgentGeneratedConfig> = {}): AgentGeneratedConfig {
@@ -25,14 +25,14 @@ function baseConfig(overrides: Partial<AgentGeneratedConfig> = {}): AgentGenerat
 
 describe('toAgentBlueprintCreateOutput', () => {
   it('maps the generated config to the create output shape', () => {
-    const output = toAgentBlueprintCreateOutput(baseConfig(), CONFIG_PATH, ENV_PATH);
+    const output = toAgentBlueprintCreateOutput(baseConfig(), CONFIG_PATH, undefined, CREDENTIALS);
 
     expect(output).toEqual({
       agentBlueprintId: 'bp-1',
       agentBlueprintObjectId: 'bp-obj-1',
       managedIdentityPrincipalId: 'bp-sp-1',
       generatedConfigPath: CONFIG_PATH,
-      envPath: ENV_PATH,
+      credentials: CREDENTIALS,
     });
   });
 
@@ -40,28 +40,32 @@ describe('toAgentBlueprintCreateOutput', () => {
     const output = toAgentBlueprintCreateOutput(
       baseConfig({ messagingEndpoint: 'https://example.com/api/messages' }),
       CONFIG_PATH,
-      ENV_PATH
+      undefined,
+      CREDENTIALS
     );
 
     expect(output.messagingEndpoint).toBe('https://example.com/api/messages');
   });
 
   it('omits messagingEndpoint when absent', () => {
-    const output = toAgentBlueprintCreateOutput(baseConfig(), CONFIG_PATH, ENV_PATH);
+    const output = toAgentBlueprintCreateOutput(baseConfig(), CONFIG_PATH, undefined, CREDENTIALS);
 
     expect(output.messagingEndpoint).toBeUndefined();
     expect('messagingEndpoint' in output).toBe(false);
   });
 
-  it('includes credentialsFile when an extra credential path was written', () => {
-    const output = toAgentBlueprintCreateOutput(baseConfig(), CONFIG_PATH, ENV_PATH, '/work/appsettings.json');
+  it('includes credentialsFile and omits credentials when a destination was chosen', () => {
+    const output = toAgentBlueprintCreateOutput(baseConfig(), CONFIG_PATH, '/work/appsettings.json', CREDENTIALS);
 
     expect(output.credentialsFile).toBe('/work/appsettings.json');
+    expect(output.credentials).toBeUndefined();
+    expect('credentials' in output).toBe(false);
   });
 
-  it('omits credentialsFile when no extra credential path was written', () => {
-    const output = toAgentBlueprintCreateOutput(baseConfig(), CONFIG_PATH, ENV_PATH);
+  it('includes credentials and omits credentialsFile when no destination was chosen', () => {
+    const output = toAgentBlueprintCreateOutput(baseConfig(), CONFIG_PATH, undefined, CREDENTIALS);
 
+    expect(output.credentials).toEqual(CREDENTIALS);
     expect(output.credentialsFile).toBeUndefined();
     expect('credentialsFile' in output).toBe(false);
   });

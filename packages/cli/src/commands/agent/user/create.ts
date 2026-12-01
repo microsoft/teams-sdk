@@ -1,7 +1,6 @@
 import { input, select } from '@inquirer/prompts';
 import { Command } from 'commander';
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
 import pc from 'picocolors';
 import {
   AGENT_GITIGNORE_ENTRIES,
@@ -15,7 +14,7 @@ import {
   type AgentGeneratedConfig,
 } from '../../../apps/agent-config.js';
 import { agentChatLink } from '../../../apps/links.js';
-import { isAppSettingsFile, outputCredentials, writeAzureAdCredentials, writeCredentials } from '../../../utils/env.js';
+import { outputCredentials } from '../../../utils/env.js';
 import { resolveCredentialDestination } from '../../../utils/credential-destination.js';
 import { printLinkBanner } from '../../../utils/browser.js';
 import { CliError, wrapAction } from '../../../utils/errors.js';
@@ -29,6 +28,8 @@ import {
   resolveGraphPermissionsDefault,
   resolveLicenseDefault,
   resolveUsageLocationDefault,
+  writeAgentCredentials,
+  type AgentCredentials,
 } from '../shared.js';
 import {
   resolveExistingBlueprint,
@@ -55,7 +56,7 @@ export interface AgentUserCreateOptions {
   cwd?: string;
   /** [OPTIONAL] Internal: skips the "reuse an existing blueprint" prompt and always creates a new one. Used by `teams project new`. */
   forceNewBlueprint?: boolean;
-  /** [OPTIONAL] Additional credentials file to write alongside the root `.env` (e.g. a C# project's `appsettings.Development.json`). */
+  /** [OPTIONAL] Path to write CLIENT_ID/CLIENT_SECRET/TENANT_ID to (.env or a C# project's `appsettings.Development.json`). Printed to the terminal/JSON output instead when omitted. */
   env?: string;
 }
 
@@ -67,8 +68,10 @@ export interface AgentUserCreateOutput {
   generatedConfigPath: string;
   /** Deep link that opens a 1:1 chat with the agentic user in Teams. */
   chatLink: string;
-  /** Additional language-specific file the credentials were also written to (e.g. `appsettings.Development.json`), when different from `.env`. */
+  /** File CLIENT_ID/CLIENT_SECRET/TENANT_ID were written to, when a destination was chosen (.env, appsettings.Development.json, etc). */
   credentialsFile?: string;
+  /** CLIENT_ID/CLIENT_SECRET/TENANT_ID, present only when no credentialsFile destination was chosen (shown in the terminal/JSON output instead). */
+  credentials?: AgentCredentials;
   /** Messaging endpoint registered on a newly created blueprint, if provided. */
   messagingEndpoint?: string;
   /** True when no local blueprint secret was found and Graph minted a fresh one for this run. */
@@ -97,11 +100,7 @@ export function renderAgentUserCreateResult(output: AgentUserCreateOutput): void
     logger.info(`${pc.dim('Credentials file:')} ${output.credentialsFile}`);
   }
   if (output.secretMinted) {
-    logger.info(
-      pc.dim(
-        'Note: no local client secret was found for this blueprint, so a new one was minted and saved to .env in this folder.'
-      )
-    );
+    logger.info(pc.dim('Note: no local client secret was found for this blueprint, so Microsoft Graph minted a new one.'));
   }
   if (output.licenseAssigned) {
     logger.info(pc.dim(`License ${output.licenseSkuPartNumber ?? ''} assigned.`.trim()));
@@ -122,6 +121,9 @@ export function renderAgentUserCreateResult(output: AgentUserCreateOutput): void
   }
   logger.info('');
   printLinkBanner('Chat with agent in Teams', output.chatLink);
+  if (output.credentials) {
+    outputCredentials(undefined, output.credentials, 'Blueprint credentials:');
+  }
 }
 
 
@@ -208,6 +210,35 @@ function tryReadGeneratedConfig(cwd: string): AgentGeneratedConfig | undefined {
 }
 
 /**
+ * Warns and confirms before an explicit `[blueprintId]` argument silently
+ * replaces a *different* blueprint's local config (its `agentUsers`,
+ * permissions, endpoint) and credentials already recorded in `cwd`.
+ */
+async function assertNoConflictingLocalBlueprint(cwd: string, targetBlueprintId: string, silent: boolean): Promise<void> {
+  const path = getGeneratedConfigPath(cwd);
+  if (!existsSync(path)) return;
+
+  const existing = tryReadGeneratedConfig(cwd);
+  if (!existing || existing.agentBlueprintId === targetBlueprintId) return;
+
+  if (!silent) {
+    logger.info(
+      pc.yellow(
+        `${path} already records blueprint ${existing.agentBlueprintId} (${existing.agentBlueprintName}). Continuing will overwrite it, and its credentials, with blueprint ${targetBlueprintId}.`
+      )
+    );
+  }
+  const proceed = await confirmAction('Overwrite the local config with the new blueprint?', silent);
+  if (!proceed) {
+    throw new CliError(
+      'AGENT_CONFIG_CONFLICT',
+      `${path} already records a different blueprint (${existing.agentBlueprintId}).`,
+      `Run this command from a different folder, or pass ${existing.agentBlueprintId} instead to add another agentic user to it.`
+    );
+  }
+}
+
+/**
  * One-shot command: `teams agent user create [blueprintId]` creates
  * everything needed for an Agent 365 agentic user.
  *
@@ -236,6 +267,9 @@ export async function runAgentUserCreate(
 
   if (options.endpoint?.trim()) {
     assertHttpsEndpoint(options.endpoint.trim());
+  }
+  if (blueprintIdArg) {
+    await assertNoConflictingLocalBlueprint(cwd, blueprintIdArg, silent);
   }
 
   // Resolve license/usage-location defaults (and format-validate usage-location) up front, before any
@@ -321,31 +355,17 @@ export async function runAgentUserCreate(
     completedAt: new Date().toISOString(),
   };
 
-  const envPath = join(cwd, '.env');
-  const credentials = {
+  const credentials: AgentCredentials = {
     CLIENT_ID: agentBlueprintId,
     CLIENT_SECRET: clientSecret,
     TENANT_ID: account.tenantId,
   };
-  const extraCredentialPath =
-    credentialPath && resolve(credentialPath) !== resolve(envPath)
-      ? credentialPath
-      : undefined;
   try {
     writeGeneratedConfig(cwd, config);
-    writeCredentials(envPath, credentials);
-    if (extraCredentialPath) {
-      // C# appsettings files need the AzureAd shape (see csharp.ts's mapBaseEnvVars), not the
-      // generic Teams shape writeCredentials() uses for other JSON files.
-      if (isAppSettingsFile(extraCredentialPath)) {
-        writeAzureAdCredentials(extraCredentialPath, credentials);
-      } else {
-        writeCredentials(extraCredentialPath, credentials);
-      }
-    }
-    ensureGitignoreEntries(cwd, ['.env', ...AGENT_GITIGNORE_ENTRIES]);
-    if (extraCredentialPath) {
-      ensureCredentialFileIgnored(cwd, extraCredentialPath);
+    writeAgentCredentials(credentialPath, credentials);
+    ensureGitignoreEntries(cwd, AGENT_GITIGNORE_ENTRIES);
+    if (credentialPath) {
+      ensureCredentialFileIgnored(cwd, credentialPath);
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -414,7 +434,7 @@ export async function runAgentUserCreate(
     userPrincipalName: user.userPrincipalName,
     generatedConfigPath: getGeneratedConfigPath(cwd),
     chatLink: agentChatLink(user.userPrincipalName),
-    ...(extraCredentialPath ? { credentialsFile: extraCredentialPath } : {}),
+    ...(credentialPath ? { credentialsFile: credentialPath } : { credentials }),
     ...(messagingEndpoint ? { messagingEndpoint } : {}),
     ...(secretMinted ? { secretMinted: true } : {}),
     ...(user.licenseAssigned ? { licenseAssigned: true } : {}),
@@ -429,9 +449,6 @@ export async function runAgentUserCreate(
   }
 
   renderAgentUserCreateResult(output);
-  if (!credentialPath) {
-    outputCredentials(undefined, credentials, 'Blueprint credentials:');
-  }
   return output;
 }
 

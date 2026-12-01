@@ -410,7 +410,7 @@ describe('app and agent user create — credential destinations', () => {
     }
   });
 
-  it('mints and saves a secret for a verified blueprint when no local credentials exist', async () => {
+  it('mints a secret for a verified blueprint and returns it in JSON output when no destination is chosen', async () => {
     const tempDir = tmpFile('verified-blueprint');
     fs.mkdirSync(tempDir);
 
@@ -438,7 +438,10 @@ describe('app and agent user create — credential destinations', () => {
       expect(output.secretMinted).toBe(true);
       expect(getAzAccessToken).toHaveBeenCalledExactlyOnceWith('https://graph.microsoft.com', FAKE_TENANT_ID);
       expect(addBlueprintSecret).toHaveBeenCalledExactlyOnceWith('admin-token', 'blueprint-object-id');
-      expect(fs.readFileSync(path.join(tempDir, '.env'), 'utf8')).toContain(`CLIENT_SECRET=${FAKE_SECRET}`);
+      // No destination was chosen in JSON mode -- the secret is surfaced in the output, not written to disk.
+      expect(output.credentials).toMatchObject({ CLIENT_SECRET: FAKE_SECRET });
+      expect(output).not.toHaveProperty('credentialsFile');
+      expect(fs.existsSync(path.join(tempDir, '.env'))).toBe(false);
       const { readGeneratedConfig } = await import('../src/apps/agent-config.js');
       expect(readGeneratedConfig(tempDir)).toMatchObject({
         agentBlueprintId: FAKE_CLIENT_ID,

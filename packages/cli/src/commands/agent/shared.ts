@@ -5,10 +5,33 @@ import { getAccount } from '../../auth/index.js';
 import { getConfig } from '../../utils/config.js';
 import { ensureAz } from '../../utils/az.js';
 import { ensureTenantMatch } from '../../utils/az-prompts.js';
+import { isAppSettingsFile, writeAzureAdCredentials, writeCredentials } from '../../utils/env.js';
 import { CliError } from '../../utils/errors.js';
 import { isInteractive } from '../../utils/interactive.js';
 import { logger } from '../../utils/logger.js';
 import { createSilentSpinner } from '../../utils/spinner.js';
+
+export interface AgentCredentials {
+  CLIENT_ID: string;
+  CLIENT_SECRET: string;
+  TENANT_ID: string;
+}
+
+/**
+ * Writes CLIENT_ID/CLIENT_SECRET/TENANT_ID to `credentialPath` -- the AzureAd
+ * shape for a C# appsettings file, the generic shape otherwise. No-op when no
+ * destination was chosen (credentials are shown in the terminal/JSON output
+ * instead), so a blueprint/agentic user create never writes root `.env`
+ * unless that's the resolved destination.
+ */
+export function writeAgentCredentials(credentialPath: string | undefined, credentials: AgentCredentials): void {
+  if (!credentialPath) return;
+  if (isAppSettingsFile(credentialPath)) {
+    writeAzureAdCredentials(credentialPath, credentials);
+  } else {
+    writeCredentials(credentialPath, credentials);
+  }
+}
 
 /**
  * Preflight shared by every `teams agent` subcommand: requires a logged-in
