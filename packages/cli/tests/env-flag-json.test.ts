@@ -311,8 +311,8 @@ describe('app and agent user create — credential destinations', () => {
   });
 
   it.each([
-    { explicit: false, filename: 'appsettings.json', lineEnding: '\n' },
-    { explicit: true, filename: 'appsettings.Development.json', lineEnding: '\r\n' },
+    { explicit: false, filename: 'appsettings.Development.json', lineEnding: '\n' },
+    { explicit: true, filename: 'appsettings.json', lineEnding: '\r\n' },
   ])('agent user create reuses .env credentials for $filename (explicit: $explicit)', async ({ explicit, filename, lineEnding }) => {
     const originalCwd = process.cwd();
     const tempDir = tmpFile('agent-create');

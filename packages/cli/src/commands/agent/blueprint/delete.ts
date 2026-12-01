@@ -8,7 +8,7 @@ import { confirmAction } from '../../../utils/interactive.js';
 import { outputJson } from '../../../utils/json-output.js';
 import { logger } from '../../../utils/logger.js';
 import { requireAgentAccount } from '../shared.js';
-import { resolveBlueprintCleanupTarget, runDeleteAgentBlueprint, type AgentBlueprintCleanupTarget } from './actions.js';
+import { resolveBlueprintDeleteTarget, runDeleteAgentBlueprint, type AgentBlueprintDeleteTarget } from './actions.js';
 
 export interface AgentBlueprintDeleteOptions {
   json?: boolean;
@@ -32,9 +32,9 @@ async function resolveDeleteTarget(
   cwd: string,
   account: AccountInfo,
   silent: boolean
-): Promise<AgentBlueprintCleanupTarget> {
+): Promise<AgentBlueprintDeleteTarget> {
   if (blueprintIdArg) {
-    return resolveBlueprintCleanupTarget(blueprintIdArg, account, silent);
+    return resolveBlueprintDeleteTarget(blueprintIdArg, account, silent);
   }
 
   if (!existsSync(getGeneratedConfigPath(cwd))) {
@@ -84,10 +84,18 @@ export async function runAgentBlueprintDelete(
       }
     }
   } else if (!silent) {
-    logger.info(pc.dim(`Would delete agent blueprint ${target.agentBlueprintId} (${target.agentBlueprintObjectId})`));
     logger.info(
       pc.dim(
-        `Would delete blueprint service principal ${target.agentBlueprintServicePrincipalObjectId}, cascading to its agent identities and agentic users.`
+        target.agentBlueprintObjectId
+          ? `Would delete agent blueprint ${target.agentBlueprintId} (${target.agentBlueprintObjectId})`
+          : `Agent blueprint ${target.agentBlueprintId} application is already deleted; nothing to do there.`
+      )
+    );
+    logger.info(
+      pc.dim(
+        target.agentBlueprintServicePrincipalObjectId
+          ? `Would delete blueprint service principal ${target.agentBlueprintServicePrincipalObjectId}, cascading to its agent identities and agentic users.`
+          : `Blueprint service principal is already deleted; nothing to do there.`
       )
     );
   }

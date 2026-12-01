@@ -109,8 +109,11 @@ export async function runAgentUserDelete(
   );
 
   // Only removed from the local config once deletion is confirmed, so a retry can still find it.
-  if (match) {
-    removeAgentUser(cwd, match.agenticUserId);
+  // Keyed on `result.agenticUserId` (the live-resolved ID actually deleted), not `match`'s cached
+  // ID -- a stale cache entry's UPN can be reassigned to a different user by the time this runs,
+  // in which case the live lookup deletes that *other* user and `match` would remove the wrong record.
+  if (existsSync(configPath)) {
+    removeAgentUser(cwd, result.agenticUserId);
   }
 
   return { agentIdentityId: result.agentIdentityId, agenticUserId: result.agenticUserId, dryRun: false };

@@ -464,7 +464,10 @@ async function assignSpecificLicense(
       'Run without `--license` to see the available SKU IDs/part numbers interactively.'
     );
   }
-  if (sku.consumedUnits >= sku.enabledUnits) {
+  // Re-running `user update --license <same SKU>` on a user who already holds it shouldn't fail
+  // for lack of free seats -- no additional seat is actually needed.
+  const assignedSkuIds = await getAssignedLicenseSkuIds(adminToken, userId);
+  if (sku.consumedUnits >= sku.enabledUnits && !assignedSkuIds.includes(sku.skuId)) {
     spinner.error({ text: `${sku.skuPartNumber} has no available seats.` });
     throw new CliError(
       'AGENT_LICENSE_NOT_FOUND',

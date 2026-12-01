@@ -1,6 +1,6 @@
 import { input } from '@inquirer/prompts';
 import { Command } from 'commander';
-import { accessSync, constants, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import pc from 'picocolors';
 import {
@@ -55,25 +55,6 @@ async function resolveOptionalEndpoint(endpointFlag: string | undefined, silent:
     message: 'Messaging endpoint (HTTPS URL, press enter to skip and set it later):',
   });
   return endpoint.trim() || undefined;
-}
-
-/**
- * Cheap pre-flight check, run before any Graph writes: if `cwd` isn't
- * writable, bail out immediately instead of creating a blueprint we won't
- * be able to record locally. Catches the common permission-denied/read-only
- * filesystem cases; it can't guarantee the later writes will succeed (e.g.
- * disk full), but it removes the most likely failure modes.
- */
-function assertCwdWritable(cwd: string): void {
-  try {
-    accessSync(cwd, constants.W_OK);
-  } catch {
-    throw new CliError(
-      'AGENT_CWD_NOT_WRITABLE',
-      `${cwd} is not writable.`,
-      'Run this command from a folder you have write access to, then retry.'
-    );
-  }
 }
 
 /** Warns and confirms before overwriting an existing agent.generated.config.json in `cwd`. */
@@ -160,7 +141,6 @@ export async function runAgentBlueprintCreate(
   const silent = !!options.json;
   const cwd = options.cwd ?? process.cwd();
   await assertNoExistingConfig(cwd, silent);
-  assertCwdWritable(cwd);
 
   if (options.endpoint?.trim()) {
     assertHttpsEndpoint(options.endpoint.trim());

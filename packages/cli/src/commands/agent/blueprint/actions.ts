@@ -208,6 +208,19 @@ export interface AgentBlueprintCleanupTarget {
   agentBlueprintServicePrincipalObjectId: string;
 }
 
+/**
+ * Like `AgentBlueprintCleanupTarget`, but for `blueprint delete`, which must
+ * tolerate either the application or the service principal already being
+ * gone (e.g. a prior delete attempt removed one but failed on the other).
+ * A required `AgentBlueprintCleanupTarget` satisfies this type too, so both
+ * resolvers below can feed `runDeleteAgentBlueprint`.
+ */
+export interface AgentBlueprintDeleteTarget {
+  agentBlueprintId: string;
+  agentBlueprintObjectId?: string;
+  agentBlueprintServicePrincipalObjectId?: string;
+}
+
 export interface ResolvedAgentBlueprint extends AgentBlueprintCleanupTarget {
   agentBlueprintName: string;
 }
@@ -286,6 +299,49 @@ export async function resolveBlueprintCleanupTarget(
   }
 }
 
+/**
+ * Resolves `blueprint delete`'s cleanup target for a blueprint ID given on
+ * the command line. Unlike `resolveBlueprintCleanupTarget`, the application
+ * and service principal are looked up independently and either is allowed
+ * to be missing (treated as already deleted), so a retry after a partial
+ * failure (e.g. the application was deleted but the service principal
+ * delete then failed) can still find and finish off whatever is left.
+ */
+export async function resolveBlueprintDeleteTarget(
+  blueprintId: string,
+  account: AccountInfo,
+  silent: boolean
+): Promise<AgentBlueprintDeleteTarget> {
+  const adminToken = await withAgentSpinner(
+    {
+      start: 'Acquiring an admin token via Azure CLI...',
+      success: 'Admin token acquired.',
+      error: 'Could not get an admin token from the Azure CLI.',
+    },
+    silent,
+    () => getAzAccessToken('https://graph.microsoft.com', account.tenantId)
+  );
+
+  const [app, principal] = await Promise.all([
+    getAadAppByClientId(adminToken, blueprintId).catch(() => undefined),
+    getServicePrincipalByAppId(adminToken, blueprintId).catch(() => undefined),
+  ]);
+
+  if (!app && !principal) {
+    throw new CliError(
+      'AGENT_BLUEPRINT_NOT_FOUND',
+      `Could not find an agent blueprint application or service principal with ID '${blueprintId}'.`,
+      'Verify the blueprint ID is correct, or it may already be fully deleted.'
+    );
+  }
+
+  return {
+    agentBlueprintId: blueprintId,
+    agentBlueprintObjectId: app?.id,
+    agentBlueprintServicePrincipalObjectId: principal?.id,
+  };
+}
+
 /** Renames an existing agent blueprint's AAD application `displayName`. Graph-level only. */
 export async function runRenameAgentBlueprint(
   blueprintId: string,
@@ -327,10 +383,12 @@ export async function runRenameAgentBlueprint(
  * doesn't always clean those up), then the blueprint's service principal
  * (defensively, 404s ignored), and best-effort clears its TDP backend
  * configuration first so a reused blueprint ID doesn't inherit a stale
- * endpoint.
+ * endpoint. The application and service principal deletes are each
+ * skipped when `target` doesn't have that object ID (already deleted by
+ * a prior attempt), so a retry can finish off whichever resource remains.
  */
 export async function runDeleteAgentBlueprint(
-  target: AgentBlueprintCleanupTarget,
+  target: AgentBlueprintDeleteTarget,
   account: AccountInfo,
   silent: boolean
 ): Promise<void> {
@@ -380,7 +438,9 @@ export async function runDeleteAgentBlueprint(
         error: 'Failed to delete agent blueprint.',
       },
       silent,
-      () => deleteApplication(adminToken, target.agentBlueprintObjectId)
+      async () => {
+        if (target.agentBlueprintObjectId) await deleteApplication(adminToken, target.agentBlueprintObjectId);
+      }
     );
 
     await withAgentSpinner(
@@ -390,7 +450,11 @@ export async function runDeleteAgentBlueprint(
         error: 'Failed to delete blueprint service principal.',
       },
       silent,
-      () => deleteServicePrincipal(adminToken, target.agentBlueprintServicePrincipalObjectId)
+      async () => {
+        if (target.agentBlueprintServicePrincipalObjectId) {
+          await deleteServicePrincipal(adminToken, target.agentBlueprintServicePrincipalObjectId);
+        }
+      }
     );
   } catch (error) {
     if (error instanceof CliError) throw error;

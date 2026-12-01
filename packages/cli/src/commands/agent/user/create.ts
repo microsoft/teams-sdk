@@ -79,6 +79,8 @@ export interface AgentUserCreateOutput {
   licenseSkuPartNumber?: string;
   /** True when no license was assigned (no interactive session, no available seats, or the call failed) and still needs to be done manually. */
   needsLicense?: boolean;
+  /** True when this blueprint has no messaging endpoint registered (new, with none provided/entered, or reused with none already set), so the chat link has no running bot behind it yet. */
+  needsEndpoint?: boolean;
 }
 
 export function renderAgentUserCreateResult(output: AgentUserCreateOutput): void {
@@ -108,6 +110,13 @@ export function renderAgentUserCreateResult(output: AgentUserCreateOutput): void
     logger.info(
       pc.dim(
         'Note: no license was assigned. The agentic user needs a Microsoft 365 license with Teams/Exchange capability to be usable -- assign one manually in the Entra admin center.'
+      )
+    );
+  }
+  if (output.needsEndpoint) {
+    logger.info(
+      pc.yellow(
+        'No messaging endpoint is registered for this blueprint -- the chat link below opens, but nothing will respond until a bot is running.'
       )
     );
   }
@@ -311,7 +320,6 @@ export async function runAgentUserCreate(
     ...(newBlueprintGraphPermissions?.length ? { graphPermissions: newBlueprintGraphPermissions } : {}),
     completedAt: new Date().toISOString(),
   };
-  writeGeneratedConfig(cwd, config);
 
   const envPath = join(cwd, '.env');
   const credentials = {
@@ -319,23 +327,37 @@ export async function runAgentUserCreate(
     CLIENT_SECRET: clientSecret,
     TENANT_ID: account.tenantId,
   };
-  writeCredentials(envPath, credentials);
   const extraCredentialPath =
     credentialPath && resolve(credentialPath) !== resolve(envPath)
       ? credentialPath
       : undefined;
-  if (extraCredentialPath) {
-    // C# appsettings files need the AzureAd shape (see csharp.ts's mapBaseEnvVars), not the
-    // generic Teams shape writeCredentials() uses for other JSON files.
-    if (isAppSettingsFile(extraCredentialPath)) {
-      writeAzureAdCredentials(extraCredentialPath, credentials);
-    } else {
-      writeCredentials(extraCredentialPath, credentials);
+  try {
+    writeGeneratedConfig(cwd, config);
+    writeCredentials(envPath, credentials);
+    if (extraCredentialPath) {
+      // C# appsettings files need the AzureAd shape (see csharp.ts's mapBaseEnvVars), not the
+      // generic Teams shape writeCredentials() uses for other JSON files.
+      if (isAppSettingsFile(extraCredentialPath)) {
+        writeAzureAdCredentials(extraCredentialPath, credentials);
+      } else {
+        writeCredentials(extraCredentialPath, credentials);
+      }
     }
-  }
-  ensureGitignoreEntries(cwd, ['.env', ...AGENT_GITIGNORE_ENTRIES]);
-  if (extraCredentialPath) {
-    ensureCredentialFileIgnored(cwd, extraCredentialPath);
+    ensureGitignoreEntries(cwd, ['.env', ...AGENT_GITIGNORE_ENTRIES]);
+    if (extraCredentialPath) {
+      ensureCredentialFileIgnored(cwd, extraCredentialPath);
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new CliError(
+      'AGENT_CONFIG_WRITE_FAILED',
+      `Agent blueprint ${agentBlueprintId} (object ID ${agentBlueprintObjectId}) ${
+        resolvedBlueprintId ? 'was reused' : 'was created in Microsoft Graph'
+      }, but writing the local config/credentials in ${cwd} failed: ${reason}`,
+      resolvedBlueprintId
+        ? 'Fix the local write issue, then retry -- this reuses the same blueprint, so running it again is safe.'
+        : `The blueprint already exists -- don't retry this command, or you'll create a duplicate. Fix the local write issue, then manually record agentBlueprintId ${agentBlueprintId} and agentBlueprintObjectId ${agentBlueprintObjectId} in ${getGeneratedConfigPath(cwd)}, or delete the blueprint with \`teams agent blueprint delete ${agentBlueprintId}\` and retry from scratch.`
+    );
   }
 
   if (!resolvedBlueprintId) {
@@ -346,6 +368,11 @@ export async function runAgentUserCreate(
       updateGeneratedConfig(cwd, { messagingEndpoint });
     }
   }
+
+  // Whether *any* endpoint is known for this blueprint -- freshly registered above, or already
+  // on a reused blueprint's local config -- not just the one set by this run. Drives the
+  // "no messaging endpoint" note so the chat link doesn't imply a bot is listening when none is set.
+  const hasMessagingEndpoint = !!(messagingEndpoint || preservedConfig?.messagingEndpoint);
 
 
   const agenticUserName = await resolveAgenticUserName(agentName, options.userName, silent);
@@ -393,6 +420,7 @@ export async function runAgentUserCreate(
     ...(user.licenseAssigned ? { licenseAssigned: true } : {}),
     ...(user.licenseSkuPartNumber ? { licenseSkuPartNumber: user.licenseSkuPartNumber } : {}),
     ...(user.needsLicense ? { needsLicense: true } : {}),
+    ...(!hasMessagingEndpoint ? { needsEndpoint: true } : {}),
   };
 
   if (options.json) {
