@@ -3,7 +3,7 @@ import { apiFetch } from '../utils/http.js';
 import { invalidateAppDetails } from './app-details-cache.js';
 import { getCachedBot, setCachedBot, invalidateBot, type BotResource } from './bot-cache.js';
 import { logger } from '../utils/logger.js';
-import { TDP_BASE_URL, TDP_V2_BASE_URL } from '../utils/tdp-host.js';
+import { TDP_BASE_URL, TDP_V2_BASE_URL, DEV_INT_TDP_V2_BASE_URL } from '../utils/tdp-host.js';
 
 export type SignInAudience = 'AzureADMyOrg' | 'AzureADMultipleOrgs';
 
@@ -281,7 +281,8 @@ export async function updateBot(token: string, bot: BotDetails): Promise<void> {
 }
 
 function agentBlueprintBackendConfigurationUrl(agentBlueprintId: string): string {
-  return `${TDP_V2_BASE_URL}/v1.0/agentblueprints/${encodeURIComponent(agentBlueprintId)}/backendConfiguration`;
+  const base = process.env.TEAMS_TDP_DEV === '1' ? DEV_INT_TDP_V2_BASE_URL : TDP_V2_BASE_URL;
+  return `${base}/v1.0/agentblueprints/${encodeURIComponent(agentBlueprintId)}/backendConfiguration`;
 }
 
 /**
