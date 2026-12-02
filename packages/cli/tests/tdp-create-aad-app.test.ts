@@ -24,7 +24,7 @@ vi.mock('../src/utils/http.js', () => ({
   }),
 }));
 
-import { createAadAppViaTdp } from '../src/apps/tdp.js';
+import { createAadAppViaTdp, clearAgentBlueprintBackendConfiguration, setAgentBlueprintBackendConfiguration } from '../src/apps/tdp.js';
 import { apiFetch } from '../src/utils/http.js';
 
 describe('createAadAppViaTdp', () => {
@@ -88,6 +88,42 @@ describe('createAadAppViaTdp', () => {
     expect(apiFetch).toHaveBeenCalledWith(
       'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/aadapplications',
       expect.objectContaining({ method: 'POST' })
+    );
+  });
+});
+
+describe('agent blueprint backend configuration routing', () => {
+  beforeEach(() => {
+    calls.length = 0;
+    vi.clearAllMocks();
+  });
+
+  it('targets production by default', async () => {
+    await setAgentBlueprintBackendConfiguration('token', 'bp-id', 'https://example.com/api/messages');
+
+    expect(calls[0]!.url).toBe(
+      'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/agentblueprints/bp-id/backendConfiguration'
+    );
+  });
+
+  it('targets dev-int when dev is true, without affecting other TDP calls', async () => {
+    await setAgentBlueprintBackendConfiguration('token', 'bp-id', 'https://example.com/api/messages', true);
+
+    expect(calls[0]!.url).toBe(
+      'https://dev-int.teams.microsoft.com/cosmictestamer/v1.0/agentblueprints/bp-id/backendConfiguration'
+    );
+
+    await setAgentBlueprintBackendConfiguration('token', 'bp-id', 'https://example.com/api/messages');
+    expect(calls[1]!.url).toBe(
+      'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/agentblueprints/bp-id/backendConfiguration'
+    );
+  });
+
+  it('clear also targets dev-int when requested', async () => {
+    await clearAgentBlueprintBackendConfiguration('token', 'bp-id', true);
+
+    expect(calls[0]!.url).toBe(
+      'https://dev-int.teams.microsoft.com/cosmictestamer/v1.0/agentblueprints/bp-id/backendConfiguration'
     );
   });
 });

@@ -19,6 +19,8 @@ export interface AgentBlueprintUpdateOptions {
   cwd?: string;
   /** Tenant ID of the signed-in account. */
   tenantId: string;
+  /** [OPTIONAL] Register the messaging endpoint against the dev-int TDP environment instead of production. Temporary workaround while Agent 365 message routing isn't confirmed live in production. */
+  dev?: boolean;
 }
 
 export interface AgentBlueprintUpdateOutput {
@@ -111,7 +113,7 @@ export async function runAgentBlueprintUpdate(
   }
 
   if (endpoint) {
-    await registerAgentBlueprintEndpoint(target.agentBlueprintId, endpoint, silent);
+    await registerAgentBlueprintEndpoint(target.agentBlueprintId, endpoint, silent, options.dev);
     if (target.syncsLocalConfig) {
       updateGeneratedConfig(cwd, { messagingEndpoint: endpoint });
     }
@@ -189,6 +191,10 @@ export const agentBlueprintUpdateCommand = new Command('update')
   )
   .option('--name <name>', '[OPTIONAL] New display name for the agent blueprint')
   .option('--endpoint <url>', '[OPTIONAL] HTTPS URL for the messaging endpoint')
+  .option(
+    '--dev',
+    '[OPTIONAL] Register the messaging endpoint against the dev-int TDP environment instead of production'
+  )
   .option('--json', '[OPTIONAL] Output as JSON')
   .action(
     wrapAction(async (blueprintIdArg: string | undefined, options: AgentBlueprintUpdateOptions) => {

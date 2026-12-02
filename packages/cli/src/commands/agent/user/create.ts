@@ -58,6 +58,8 @@ export interface AgentUserCreateOptions {
   forceNewBlueprint?: boolean;
   /** [OPTIONAL] Path to write CLIENT_ID/CLIENT_SECRET/TENANT_ID to (.env or a C# project's `appsettings.Development.json`). Printed to the terminal/JSON output instead when omitted. */
   env?: string;
+  /** [OPTIONAL] Register the messaging endpoint against the dev-int TDP environment instead of production. Temporary workaround while Agent 365 message routing isn't confirmed live in production. */
+  dev?: boolean;
 }
 
 export interface AgentUserCreateOutput {
@@ -384,7 +386,7 @@ export async function runAgentUserCreate(
     messagingEndpoint = await resolveOptionalEndpoint(options.endpoint, silent);
     if (messagingEndpoint) {
       assertHttpsEndpoint(messagingEndpoint);
-      await registerAgentBlueprintEndpoint(agentBlueprintId, messagingEndpoint, silent);
+      await registerAgentBlueprintEndpoint(agentBlueprintId, messagingEndpoint, silent, options.dev);
       updateGeneratedConfig(cwd, { messagingEndpoint });
     }
   }
@@ -479,6 +481,10 @@ export const agentUserCreateCommand = new Command('create')
     '[OPTIONAL] Two-letter country code for the agentic user\u2019s usage location (e.g. US). Falls back to `teams config` agent-default-usage-location when omitted.'
   )
   .option('--env <path>', '[OPTIONAL] Path to credentials file (.env or C# appsettings.json)')
+  .option(
+    '--dev',
+    '[OPTIONAL] Register the messaging endpoint against the dev-int TDP environment instead of production'
+  )
   .option('--json', '[OPTIONAL] Output as JSON')
   .action(
     wrapAction(async (blueprintIdArg: string | undefined, options: AgentUserCreateOptions) => {

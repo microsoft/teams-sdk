@@ -512,15 +512,17 @@ export function assertHttpsEndpoint(endpoint: string): void {
   }
 }
 
-/** Registers/updates an agent blueprint's messaging endpoint via TDP's `backendConfiguration` API. */
+/** Registers/updates an agent blueprint's messaging endpoint via TDP's `backendConfiguration` API.
+ *  Pass `dev: true` to target the dev-int TDP environment instead of production. */
 export async function registerAgentBlueprintEndpoint(
   agentBlueprintId: string,
   endpoint: string,
-  silent: boolean
+  silent: boolean,
+  dev?: boolean
 ): Promise<void> {
   await withAgentSpinner(
     {
-      start: 'Updating messaging endpoint...',
+      start: `Updating messaging endpoint${dev ? ' (dev-int)' : ''}...`,
       success: 'Messaging endpoint updated.',
       error: 'Messaging endpoint update failed.',
     },
@@ -531,7 +533,7 @@ export async function registerAgentBlueprintEndpoint(
         if (!token) {
           throw new CliError('AUTH_TOKEN_FAILED', 'Failed to get token.', 'Try `teams login` again.');
         }
-        await setAgentBlueprintBackendConfiguration(token, agentBlueprintId, endpoint);
+        await setAgentBlueprintBackendConfiguration(token, agentBlueprintId, endpoint, dev);
       } catch (error) {
         if (error instanceof CliError) throw error;
         throw new CliError(
