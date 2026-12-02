@@ -281,7 +281,7 @@ export async function updateBot(token: string, bot: BotDetails): Promise<void> {
 }
 
 function agentBlueprintBackendConfigurationUrl(agentBlueprintId: string): string {
-  const base = process.env.TEAMS_TDP_DEV === '1' ? DEV_INT_TDP_V2_BASE_URL : TDP_V2_BASE_URL;
+  const base = process.env.TEAMS_AU_DEV === '1' ? DEV_INT_TDP_V2_BASE_URL : TDP_V2_BASE_URL;
   return `${base}/v1.0/agentblueprints/${encodeURIComponent(agentBlueprintId)}/backendConfiguration`;
 }
 

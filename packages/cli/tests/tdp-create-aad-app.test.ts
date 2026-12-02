@@ -93,19 +93,19 @@ describe('createAadAppViaTdp', () => {
 });
 
 describe('agent blueprint backend configuration routing', () => {
-  const originalEnv = process.env.TEAMS_TDP_DEV;
+  const originalEnv = process.env.TEAMS_AU_DEV;
 
   beforeEach(() => {
     calls.length = 0;
     vi.clearAllMocks();
-    delete process.env.TEAMS_TDP_DEV;
+    delete process.env.TEAMS_AU_DEV;
   });
 
   afterEach(() => {
     if (originalEnv === undefined) {
-      delete process.env.TEAMS_TDP_DEV;
+      delete process.env.TEAMS_AU_DEV;
     } else {
-      process.env.TEAMS_TDP_DEV = originalEnv;
+      process.env.TEAMS_AU_DEV = originalEnv;
     }
   });
 
@@ -117,15 +117,15 @@ describe('agent blueprint backend configuration routing', () => {
     );
   });
 
-  it('targets dev-int when TEAMS_TDP_DEV=1, without affecting other TDP calls', async () => {
-    process.env.TEAMS_TDP_DEV = '1';
+  it('targets dev-int when TEAMS_AU_DEV=1, without affecting other TDP calls', async () => {
+    process.env.TEAMS_AU_DEV = '1';
     await setAgentBlueprintBackendConfiguration('token', 'bp-id', 'https://example.com/api/messages');
 
     expect(calls[0]!.url).toBe(
       'https://dev-int.teams.microsoft.com/cosmictestamer/v1.0/agentblueprints/bp-id/backendConfiguration'
     );
 
-    delete process.env.TEAMS_TDP_DEV;
+    delete process.env.TEAMS_AU_DEV;
     await createAadAppViaTdp('t', 'My Bot', {
       serviceManagementReference: undefined,
       signInAudience: 'AzureADMultipleOrgs',
@@ -133,8 +133,8 @@ describe('agent blueprint backend configuration routing', () => {
     expect(calls[1]!.url).toBe('https://dev.teams.microsoft.com/cosmicprodamer/v1.0/aadapplications');
   });
 
-  it('clear also targets dev-int when TEAMS_TDP_DEV=1', async () => {
-    process.env.TEAMS_TDP_DEV = '1';
+  it('clear also targets dev-int when TEAMS_AU_DEV=1', async () => {
+    process.env.TEAMS_AU_DEV = '1';
     await clearAgentBlueprintBackendConfiguration('token', 'bp-id');
 
     expect(calls[0]!.url).toBe(
