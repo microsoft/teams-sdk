@@ -22,6 +22,7 @@ MANAGED_IDENTITY_CLIENT_ID=your-managed-identity-client-id-here
 - To send the certificate chain, for subject name and issuer authentication, set `SEND_X5C=true`.
 - A bot that authenticates with its own managed identity, with no `CLIENT_SECRET`, needs nothing more.
 - If the `token` option returns a token issued for a client secret, the SDK doesn't send it and logs a warning.
+- The `token` option must return a token for the scope it's given. The SDK sends that token to the host the scope is for.
 - In code, these are the `managedIdentityClientId`, `clientCertificatePath`, `clientCertificateBase64`, `clientCertificatePassword`, `sendX5C`, and `token` options.
 
 <!-- accessing-files -->
