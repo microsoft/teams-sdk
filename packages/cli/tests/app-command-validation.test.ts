@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import type { OrbitApplicationManifest, OrbitAppResponse, OrbitManifestUpdates } from '../src/apps/orbit-types.js';
 
 const mockFetchApp = vi.fn();
 const mockFetchBot = vi.fn();
@@ -17,6 +18,29 @@ const mockGetAzureBotEndpoint = vi.fn();
 const mockAzureUpdateEndpoint = vi.fn().mockResolvedValue(undefined);
 const mockIsAzInstalled = vi.fn().mockResolvedValue(true);
 const mockIsAzLoggedIn = vi.fn().mockResolvedValue(true);
+let definitionChanges: OrbitManifestUpdates | undefined;
+
+function orbitProfile(): OrbitAppResponse {
+  return {
+    appId: 'some-app-id',
+    appProfile: { appDetails: { applicationManifest: {
+      id: 'aad-object-id', version: '1.0.0', name: { short: 'Existing Name' },
+      validDomains: ['*.botframework.com'],
+      bots: [{ botId: 'bot-id', scopes: ['personal'] }],
+    } } },
+  };
+}
+vi.mock('../src/apps/orbit-api.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/apps/orbit-api.js')>(),
+  fetchOrbitApp: vi.fn(async () => ({ app: orbitProfile(), etag: '"read"' })),
+  updateOrbitApp: vi.fn(async (
+    _token: string, _id: string, build: (manifest: OrbitApplicationManifest) => OrbitManifestUpdates
+  ) => {
+    const app = orbitProfile();
+    definitionChanges = build(app.appProfile.appDetails.applicationManifest);
+    return { app, etag: '"saved"', changed: true, versionBumped: false };
+  }),
+}));
 
 vi.mock('../src/apps/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/apps/index.js')>();
@@ -348,18 +372,10 @@ describe('shared command validation', () => {
         messagingEndpoint: 'https://example.com/api/messages',
       })
     );
-    expect(mockUpdateAppDetails).toHaveBeenCalledWith(
-      'fake-token',
-      'some-app-id',
-      { validDomains: ['*.botframework.com', 'example.com'] },
-      { autoBumpVersion: false }
-    );
-    expect(mockUpdateAppDetails).toHaveBeenCalledWith(
-      'fake-token',
-      'some-app-id',
-      { shortName: 'Trimmed Name' },
-      { autoBumpVersion: false }
-    );
+    expect(definitionChanges).toEqual({
+      validDomains: ['*.botframework.com', 'example.com'], name: { short: 'Trimmed Name' },
+    });
+    expect(mockUpdateAppDetails).not.toHaveBeenCalled();
     expect(jsonOutput).toEqual(
       expect.objectContaining({
         updated: expect.objectContaining({

@@ -2,7 +2,8 @@ import { select, input } from '@inquirer/prompts';
 import pc from 'picocolors';
 import { createSpinner } from 'nanospinner';
 import type { AppDetails } from './types.js';
-import { updateAppDetails } from './api.js';
+import { updateOrbitApp } from './orbit-api.js';
+import { buildDefinitionUpdates, toDefinitionResult, type AppDefinitionFields } from './definition.js';
 import { logVersionBumpReinstallHint } from './reinstall-hint.js';
 import {
   getAppMetadataFieldRule,
@@ -13,14 +14,14 @@ import {
 import { logger } from '../utils/logger.js';
 
 interface FieldConfig {
-  key: keyof AppDetails;
+  key: keyof AppDefinitionFields;
   label: string;
   maxLength?: number;
   required: boolean;
   validate?: (value: string) => string | true;
 }
 
-function buildMetadataFieldConfig(field: AppMetadataField): FieldConfig {
+function buildMetadataFieldConfig(field: Exclude<AppMetadataField, 'endpoint'>): FieldConfig {
   const rule = getAppMetadataFieldRule(field);
   return {
     key: field,
@@ -52,7 +53,7 @@ function truncateValue(value: string | undefined | null, maxLength: number = 40)
 
 function buildFieldChoices(appDetails: AppDetails) {
   return FIELDS.map((field) => {
-    const currentValue = appDetails[field.key] as string | undefined;
+    const currentValue = appDetails[field.key];
     const displayValue = truncateValue(currentValue);
     const maxLengthHint = field.maxLength ? ` (max ${field.maxLength})` : '';
     return {
@@ -65,7 +66,7 @@ function buildFieldChoices(appDetails: AppDetails) {
 async function editField(
   appDetails: AppDetails,
   token: string,
-  fieldKey: keyof AppDetails
+  fieldKey: keyof AppDefinitionFields
 ): Promise<AppDetails | null> {
   const field = FIELDS.find((f) => f.key === fieldKey);
   if (!field) {
@@ -73,7 +74,7 @@ async function editField(
     return null;
   }
 
-  const currentValue = (appDetails[fieldKey] as string) ?? '';
+  const currentValue = appDetails[fieldKey] ?? '';
   const maxLengthHint = field.maxLength ? ` (max ${field.maxLength} chars)` : '';
 
   const newValue = await input({
@@ -107,9 +108,9 @@ async function editField(
 
   const spinner = createSpinner('Updating...').start();
   try {
-    const updated = await updateAppDetails(token, appDetails.teamsAppId, {
-      [fieldKey]: newValue.trim(),
-    });
+    const result = await updateOrbitApp(token, appDetails.teamsAppId,
+      () => buildDefinitionUpdates({ [fieldKey]: newValue.trim() }));
+    const updated = toDefinitionResult(result);
     spinner.success({ text: `${field.label} updated successfully` });
     logVersionBumpReinstallHint(updated);
     return updated;
@@ -145,7 +146,7 @@ export async function showBasicInfoEditor(
       return currentDetails;
     }
 
-    const updated = await editField(currentDetails, token, selected as keyof AppDetails);
+    const updated = await editField(currentDetails, token, selected as keyof AppDefinitionFields);
     if (updated) {
       currentDetails = updated;
     }

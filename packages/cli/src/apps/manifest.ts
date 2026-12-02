@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { staticsDir } from '../project/paths.js';
-import type { AppStaticTab } from './types.js';
 
 const MANIFEST_VERSION = '1.30';
 
@@ -63,11 +62,11 @@ export interface Manifest {
   [key: string]: unknown;
 }
 
-export function syncBotStaticTabs(
-  staticTabs: readonly AppStaticTab[] | undefined,
+export function syncBotStaticTabs<T extends { entityId: string }>(
+  staticTabs: readonly T[] | null | undefined,
   scopes: readonly BotScope[]
-): AppStaticTab[] {
-  const tabs = [...(staticTabs ?? [])];
+): Array<T | { entityId: string; scopes: string[] }> {
+  const tabs: Array<T | { entityId: string; scopes: string[] }> = [...(staticTabs ?? [])];
   if (!scopes.includes('personal')) {
     const remaining = tabs.filter((tab) => tab.entityId !== 'conversations');
     return remaining.length === 1 && remaining[0].entityId === 'about' ? [] : remaining;

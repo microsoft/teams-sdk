@@ -22,7 +22,6 @@ import {
   logVersionBumpReinstallHint,
   getBotCommunicationConfiguration,
   setSocketMode,
-  syncBotStaticTabs,
 } from '../../apps/index.js';
 import { ensureAz, isAzInstalled, isAzLoggedIn } from '../../utils/az.js';
 import { CliError, wrapAction } from '../../utils/errors.js';
@@ -37,6 +36,8 @@ import type { AppSummary, AppDetails } from '../../apps/types.js';
 import type { BotDetails } from '../../apps/tdp.js';
 import type { BotLocation } from '../../apps/bot-location.js';
 import type { BotScope } from '../../apps/manifest.js';
+import { fetchOrbitApp, toAppDetails, updateOrbitApp } from '../../apps/orbit-api.js';
+import { buildDefinitionUpdates, buildDefinitionScopeUpdates, toDefinitionResult } from '../../apps/definition.js';
 
 const VALID_SCOPES: BotScope[] = ['personal', 'team', 'groupChat', 'copilot'];
 
@@ -45,38 +46,7 @@ const VALID_SCOPES: BotScope[] = ['personal', 'team', 'groupChat', 'copilot'];
  * Keeps personal tabs and the `copilotAgents` block consistent with the selected scopes.
  */
 export function buildScopeUpdates(appDetails: AppDetails, newScopes: BotScope[]): Partial<AppDetails> {
-  if (newScopes.length === 0) return {};
-
-  let scopes = [...newScopes];
-  const hasCopilot = scopes.includes('copilot');
-
-  // Copilot requires personal scope
-  if (hasCopilot && !scopes.includes('personal')) {
-    scopes = ['personal', ...scopes];
-  }
-
-  const currentBot = appDetails.bots?.[0];
-  if (!currentBot) return {};
-
-  const updates: Partial<AppDetails> = {
-    bots: [{ ...currentBot, scopes }],
-  };
-
-  const staticTabs = syncBotStaticTabs(appDetails.staticTabs, scopes);
-  if (appDetails.staticTabs || staticTabs.length > 0) {
-    updates.staticTabs = staticTabs;
-  }
-
-  if (hasCopilot) {
-    updates.copilotAgents = {
-      customEngineAgents: [{ type: 'bot', id: currentBot.botId }],
-    };
-  } else {
-    // Explicitly unset/remove copilotAgents
-    updates.copilotAgents = undefined;
-  }
-
-  return updates;
+  return buildDefinitionScopeUpdates(appDetails, newScopes);
 }
 
 interface UpdateOptions {
@@ -128,13 +98,28 @@ interface AppUpdateOutput {
   };
 }
 
+async function addEndpointDomain(token: string, teamsAppId: string, endpoint: string): Promise<void> {
+  const domain = extractDomain(endpoint);
+  if (!domain) return;
+  const spinner = createSilentSpinner('Updating valid domains...').start();
+  const result = await updateOrbitApp(token, teamsAppId, manifest => {
+    const domains = manifest.validDomains ?? [];
+    return domains.includes(domain) ? {} : { validDomains: [...domains, domain] };
+  });
+  if (result.changed) {
+    spinner.success({ text: `Added ${domain} to valid domains` });
+    logVersionBumpReinstallHint(toDefinitionResult(result));
+  } else {
+    spinner.stop();
+  }
+}
+
 /**
  * Set a Teams-managed bot's endpoint and add its domain to validDomains. Returns the updated bot.
  */
 async function updateTeamsManagedEndpoint(
   token: string,
   teamsAppId: string,
-  appDetails: AppDetails,
   bot: BotDetails,
   newEndpoint: string
 ): Promise<BotDetails> {
@@ -142,16 +127,7 @@ async function updateTeamsManagedEndpoint(
   await updateBot(token, { ...bot, messagingEndpoint: newEndpoint });
   updateSpinner.success({ text: 'Endpoint updated successfully' });
 
-  const domain = extractDomain(newEndpoint);
-  if (domain) {
-    const domains = (appDetails.validDomains as string[]) ?? [];
-    if (!domains.includes(domain)) {
-      const domainSpinner = createSilentSpinner('Updating valid domains...').start();
-      const domainResult = await updateAppDetails(token, teamsAppId, { validDomains: [...domains, domain] });
-      domainSpinner.success({ text: `Added ${domain} to valid domains` });
-      logVersionBumpReinstallHint(domainResult);
-    }
-  }
+  await addEndpointDomain(token, teamsAppId, newEndpoint);
   return { ...bot, messagingEndpoint: newEndpoint };
 }
 
@@ -162,7 +138,6 @@ async function updateTeamsManagedEndpoint(
 async function updateAzureEndpoint(
   token: string,
   teamsAppId: string,
-  appDetails: AppDetails,
   botId: string,
   newEndpoint: string
 ): Promise<boolean> {
@@ -175,16 +150,7 @@ async function updateAzureEndpoint(
   await handler.updateEndpoint(botId, newEndpoint);
   updateSpinner.success({ text: 'Endpoint updated successfully' });
 
-  const domain = extractDomain(newEndpoint);
-  if (domain) {
-    const domains = (appDetails.validDomains as string[]) ?? [];
-    if (!domains.includes(domain)) {
-      const domainSpinner = createSilentSpinner('Updating valid domains...').start();
-      const domainResult = await updateAppDetails(token, teamsAppId, { validDomains: [...domains, domain] });
-      domainSpinner.success({ text: `Added ${domain} to valid domains` });
-      logVersionBumpReinstallHint(domainResult);
-    }
-  }
+  await addEndpointDomain(token, teamsAppId, newEndpoint);
   return true;
 }
 
@@ -206,28 +172,15 @@ async function tryGetAzureEndpoint(botId: string, silent: boolean): Promise<stri
 /**
  * Interactive update menu for a single app. Returns when user selects "Back".
  */
-export async function showUpdateMenu(app: AppSummary, token: string): Promise<void> {
+export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token: string): Promise<void> {
   const spinner = createSilentSpinner('Fetching details...').start();
 
   let appDetails: AppDetails;
   try {
-    appDetails = await fetchAppDetailsV2(token, app.teamsAppId);
-  } catch {
-    appDetails = {
-      ...app,
-      shortName: app.appName ?? '',
-      longName: '',
-      shortDescription: '',
-      longDescription: '',
-      developerName: '',
-      websiteUrl: '',
-      privacyUrl: '',
-      termsOfUseUrl: '',
-      manifestVersion: '',
-      webApplicationInfoId: '',
-      mpnId: '',
-      accentColor: '',
-    } as AppDetails;
+    appDetails = toAppDetails((await fetchOrbitApp(token, app.teamsAppId)).app);
+  } catch (error) {
+    spinner.error({ text: 'Failed to fetch app details' });
+    throw error;
   }
 
   let bot: BotDetails | null = null;
@@ -311,7 +264,7 @@ export async function showUpdateMenu(app: AppSummary, token: string): Promise<vo
 
         if (newEndpoint && newEndpoint !== current) {
           try {
-            bot = await updateTeamsManagedEndpoint(token, app.teamsAppId, appDetails, bot, newEndpoint);
+            bot = await updateTeamsManagedEndpoint(token, app.teamsAppId, bot, newEndpoint);
             endpointChanged = true;
           } catch (error) {
             logger.error(pc.red(error instanceof Error ? error.message : String(error)));
@@ -335,7 +288,7 @@ export async function showUpdateMenu(app: AppSummary, token: string): Promise<vo
 
         if (newEndpoint) {
           try {
-            if (!(await updateAzureEndpoint(token, app.teamsAppId, appDetails, botId, newEndpoint))) {
+            if (!(await updateAzureEndpoint(token, app.teamsAppId, botId, newEndpoint))) {
               logger.error(pc.red('Could not find this bot in Azure.'));
               continue;
             }
@@ -403,14 +356,18 @@ export async function showUpdateMenu(app: AppSummary, token: string): Promise<vo
         continue;
       }
 
-      const scopeUpdates = buildScopeUpdates(appDetails, newScopes);
       const scopeSpinner = createSilentSpinner('Updating scopes...').start();
-      const result = await updateAppDetails(token, app.teamsAppId, scopeUpdates);
-      scopeSpinner.success({ text: `Scopes updated: ${(scopeUpdates.bots?.[0]?.scopes ?? []).join(', ')}` });
+      const update = await updateOrbitApp(token, app.teamsAppId,
+        manifest => {
+          if (!manifest.bots?.length) throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
+          return buildDefinitionScopeUpdates(manifest, newScopes);
+        });
+      const result = toDefinitionResult(update);
+      scopeSpinner.success({ text: `Scopes updated: ${(result.bots?.[0]?.scopes ?? []).join(', ')}` });
       logVersionBumpReinstallHint(result);
 
       // Refresh appDetails
-      appDetails = await fetchAppDetailsV2(token, app.teamsAppId);
+      appDetails = result;
       continue;
     }
 
@@ -572,8 +529,7 @@ export const appUpdateCommand = new Command('update')
       if (!appIdArg && !hasMutationFlags) {
         while (true) {
           const picked = await pickApp();
-          const app = await fetchApp(picked.token, picked.app.teamsAppId);
-          await showUpdateMenu(app, picked.token);
+          await showUpdateMenu(picked.app, picked.token);
         }
       }
 
@@ -602,18 +558,20 @@ export const appUpdateCommand = new Command('update')
         token = picked.token;
       }
 
-      const app = await fetchApp(token, appId);
-
       // Interactive mode with --id: single update session, "Back" exits
       if (!hasMutationFlags) {
-        await showUpdateMenu(app, token);
+        await showUpdateMenu({ teamsAppId: appId }, token);
         return;
       }
 
       // Scripting mode: apply all mutation flags
       // Snapshot before updates for version-bump comparison (skip if user set --version)
+      const usePackageApi = Boolean(colorIconData || outlineIconData);
+      const orbitDetails = !usePackageApi && (options.endpoint || messagingMode !== undefined)
+        ? toAppDetails((await fetchOrbitApp(token, appId)).app) : undefined;
+      const app = usePackageApi ? await fetchApp(token, appId) : orbitDetails;
       let detailsBefore: AppDetails | undefined;
-      if (!options.version) {
+      if (usePackageApi && !options.version) {
         detailsBefore = await fetchAppDetailsV2(token, appId);
       }
 
@@ -627,7 +585,7 @@ export const appUpdateCommand = new Command('update')
       let needsEndpoint = false;
       let needsRestart = false;
       if (wantsModeChange) {
-        if (!app.bots || app.bots.length === 0) {
+        if (!app?.bots || app.bots.length === 0) {
           throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
         }
         modeBotId = app.bots[0].botId;
@@ -651,7 +609,7 @@ export const appUpdateCommand = new Command('update')
 
       // --- Endpoint ---
       if (options.endpoint) {
-        if (!app.bots || app.bots.length === 0) {
+        if (!app?.bots || app.bots.length === 0) {
           throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
         }
 
@@ -696,11 +654,11 @@ export const appUpdateCommand = new Command('update')
         }
 
         // Update validDomains with the new endpoint's domain (fresh fetch to avoid stale data)
-        const currentDetails = await fetchAppDetailsV2(token, appId);
-        const domains = (currentDetails.validDomains as string[]) ?? [];
+        const currentDetails = usePackageApi ? await fetchAppDetailsV2(token, appId) : orbitDetails;
+        const domains = currentDetails?.validDomains ?? [];
         const domain = extractDomain(options.endpoint);
         endpointValidDomains = domains;
-        if (domain && !domains.includes(domain)) {
+        if (usePackageApi && domain && !domains.includes(domain)) {
           const domainSpinner = createSilentSpinner('Updating valid domains...', silent).start();
           endpointValidDomains = [...domains, domain];
           await updateAppDetails(token, appId, { validDomains: endpointValidDomains }, { autoBumpVersion: false });
@@ -732,8 +690,8 @@ export const appUpdateCommand = new Command('update')
       }
 
       // --- Scopes ---
-      if (options.scopes !== undefined) {
-        if (!app.bots || app.bots.length === 0) {
+      if (usePackageApi && options.scopes !== undefined) {
+        if (!app?.bots || app.bots.length === 0) {
           throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
         }
 
@@ -767,7 +725,47 @@ export const appUpdateCommand = new Command('update')
 
       // Apply basic info updates (endpoint and icons use separate API calls)
       const { endpoint: _ep, socketMode: _sm, scopes: _sc, colorIcon: _ci, outlineIcon: _oi, ...basicInfoUpdates } = allUpdates;
-      if (Object.keys(basicInfoUpdates).length > 0) {
+      let versionBumped = false;
+      if (!usePackageApi && (Object.keys(basicInfoUpdates).length > 0
+        || options.scopes !== undefined || options.endpoint !== undefined)) {
+        const spinner = createSilentSpinner('Updating app details...', silent).start();
+        let addedDomain: string | undefined;
+        const result = await updateOrbitApp(token, appId, manifest => {
+          const updates = buildDefinitionUpdates(basicInfoUpdates);
+          if (options.scopes !== undefined) {
+            if (!manifest.bots?.length) throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
+            const scopes = options.scopes.split(/[\s,]+/).filter(Boolean) as BotScope[];
+            Object.assign(updates, buildDefinitionScopeUpdates(manifest, scopes));
+            allUpdates.scopes = updates.bots?.[0]?.scopes ?? [];
+          }
+          if (options.endpoint) {
+            const domain = extractDomain(options.endpoint);
+            const domains = manifest.validDomains ?? [];
+            endpointValidDomains = domain && !domains.includes(domain) ? [...domains, domain] : domains;
+            if (domain && !domains.includes(domain)) {
+              updates.validDomains = endpointValidDomains;
+              addedDomain = domain;
+            }
+          }
+          return updates;
+        });
+        versionBumped = result.versionBumped;
+        if (versionBumped) {
+          allUpdates.version = result.app.appProfile.appDetails.applicationManifest.version ?? '';
+        }
+        spinner.success({ text: 'App details updated successfully' });
+        if (!options.json) {
+          if (addedDomain) logger.info(`Added ${addedDomain} to valid domains`);
+          if (allUpdates.scopes) logger.info(`Scopes updated: ${allUpdates.scopes.join(', ')}`);
+          for (const [key, value] of Object.entries(basicInfoUpdates)) {
+            const label = key.replace(/([A-Z])/g, ' $1').toLowerCase().trim();
+            logger.info(`${pc.dim(label + ':')} ${value}`);
+          }
+          if (versionBumped) {
+            logger.info(pc.dim(formatVersionBumpReinstallHint(result.previousVersion, allUpdates.version)));
+          }
+        }
+      } else if (usePackageApi && Object.keys(basicInfoUpdates).length > 0) {
         const spinner = createSilentSpinner('Updating app details...', silent).start();
         await updateAppDetails(token, appId, basicInfoUpdates, { autoBumpVersion: false });
         spinner.success({ text: 'App details updated successfully' });
@@ -799,7 +797,6 @@ export const appUpdateCommand = new Command('update')
       }
 
       // Single version bump after all updates (skip if user set --version explicitly)
-      let versionBumped = false;
       if (detailsBefore) {
         const detailsAfter = await fetchAppDetailsV2(token, appId);
         const { version: _bv, ...beforeSnapshot } = detailsBefore;

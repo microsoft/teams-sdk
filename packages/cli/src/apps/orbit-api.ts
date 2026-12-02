@@ -2,12 +2,14 @@ import { CliError } from '../utils/errors.js';
 import { apiFetch } from '../utils/http.js';
 import { TDP_V2_BASE_URL } from '../utils/tdp-host.js';
 import { bumpPatchVersion, stableStringify } from '../utils/version.js';
+import { invalidateAppDetails } from './app-details-cache.js';
 import type {
   OrbitAppListPage, OrbitAppListSnapshot, OrbitAppResponse, OrbitAppSnapshot, OrbitAppSummary,
   OrbitAppUpdateOptions, OrbitAppUpdateResult, OrbitApplicationManifest, OrbitAuthorization, OrbitBot,
   OrbitJsonObject, OrbitJsonValue, OrbitManifestUpdates, OrbitPatchOperation, OrbitUserSettings, OrbitUserSettingsSnapshot,
+  OrbitStaticTab,
 } from './orbit-types.js';
-import type { AppAuthorization, AppBot, AppDetails, AppSummary } from './types.js';
+import type { AppAuthorization, AppBot, AppDetails, AppStaticTab, AppSummary } from './types.js';
 
 type JsonValidator = (value: OrbitJsonValue) => boolean;
 
@@ -229,6 +231,7 @@ export async function updateOrbitApp(
       operations.push({ op: 'replace', path: '/applicationManifest/version', value: bumped });
     }
   }
+  invalidateAppDetails(resourceId);
   const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/apps/${encodeURIComponent(resourceId)}`, {
     method: 'PATCH',
     headers: {
@@ -341,6 +344,19 @@ function projectAuthorization(authorization: OrbitAuthorization): AppAuthorizati
   };
 }
 
+function projectStaticTab(tab: OrbitStaticTab): AppStaticTab {
+  const { scopes, name, contentUrl, websiteUrl, context, objectId, ...fields } = tab;
+  return {
+    ...fields,
+    ...(scopes != null ? { scopes } : {}),
+    ...(name != null ? { name } : {}),
+    ...(contentUrl != null ? { contentUrl } : {}),
+    ...(websiteUrl != null ? { websiteUrl } : {}),
+    ...(context != null ? { context } : {}),
+    ...(objectId != null ? { objectId } : {}),
+  };
+}
+
 /** Read compatibility only: future Orbit writes must use the retained nested app details. */
 export function toAppDetails(app: OrbitAppResponse): AppDetails {
   const manifest = structuredClone(app.appProfile.appDetails.applicationManifest);
@@ -366,5 +382,7 @@ export function toAppDetails(app: OrbitAppResponse): AppDetails {
     ...(manifest.validDomains != null ? { validDomains: manifest.validDomains } : {}),
     ...(manifest.bots != null ? { bots: manifest.bots.map(projectBot) } : {}),
     ...(manifest.authorization != null ? { authorization: projectAuthorization(manifest.authorization) } : {}),
+    ...(manifest.staticTabs != null ? { staticTabs: manifest.staticTabs.map(projectStaticTab) } : {}),
+    ...(manifest.copilotAgents != null ? { copilotAgents: manifest.copilotAgents } : {}),
   };
 }

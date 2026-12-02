@@ -20,7 +20,7 @@ import {
   addRscPermissions,
   removeRscPermissions,
   setRscPermissions,
-  diffRscPermissions,
+  type SetRscPermissionsResult,
 } from './actions.js';
 
 // ─── Interactive menu ───────────────────────────────────────────────
@@ -399,21 +399,14 @@ const rscSetCommand = new Command('set')
       const token = await requireToken();
 
       const spinner = createSilentSpinner('Setting RSC permissions...', options.json).start();
-      const current = await listRscPermissions(token, teamsAppId);
-
-      // Guard against silently dropping non-catalog permissions
-      const droppedNonCatalog = current.filter((p) => findPermission(p.name) === null);
-      if (droppedNonCatalog.length > 0) {
+      let updateResult: SetRscPermissionsResult;
+      try {
+        updateResult = await setRscPermissions(token, teamsAppId, desired, { catalogOnly: true });
+      } catch (error) {
         spinner.stop();
-        const droppedNames = droppedNonCatalog.map((p) => p.name);
-        throw new CliError(
-          'VALIDATION_CONFLICT',
-          `This app has non-catalog permissions that would be removed: ${droppedNames.join(', ')}`,
-          'Remove them first with `teams app rsc remove`, then re-run this command. Use `add`/`remove` instead of `set` if you need to keep custom permissions.'
-        );
+        throw error;
       }
-
-      const diff = diffRscPermissions(current, desired);
+      const { diff } = updateResult;
 
       if (diff.added.length === 0 && diff.removed.length === 0) {
         spinner.stop();
@@ -426,7 +419,6 @@ const rscSetCommand = new Command('set')
         return;
       }
 
-      const updateResult = await setRscPermissions(token, teamsAppId, diff.final);
       spinner.stop();
 
       if (options.json) {
