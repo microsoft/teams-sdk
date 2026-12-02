@@ -28,7 +28,7 @@ The Entra app registration needs:
   - `5e3ce6c0-2b1f-4285-8d4b-75ee78787346` (Teams web)
 - **Redirect URI** → `https://token.botframework.com/.auth/web/redirect`
   - Bot Framework's redirect endpoint for completing the OAuth flow
-- **Token version** → v2 tokens (Entra v2 endpoint)
+- **Token version** → v2 tokens (Microsoft identity platform v2.0 endpoint)
 
 ### 2. Azure Bot OAuth Connection
 
