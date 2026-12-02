@@ -37,8 +37,6 @@ export interface AgentBlueprintCreateOptions {
   cwd?: string;
   /** [OPTIONAL] Path to write CLIENT_ID/CLIENT_SECRET/TENANT_ID to (.env or a C# project's `appsettings.json`). Printed to the terminal/JSON output instead when omitted. */
   env?: string;
-  /** [OPTIONAL] Register the messaging endpoint against the dev-int TDP environment instead of production. Temporary workaround while Agent 365 message routing isn't confirmed live in production. */
-  dev?: boolean;
 }
 
 export interface AgentBlueprintCreateOutput {
@@ -202,7 +200,7 @@ export async function runAgentBlueprintCreate(
   const endpoint = await resolveOptionalEndpoint(options.endpoint, silent);
   if (endpoint) {
     assertHttpsEndpoint(endpoint);
-    await registerAgentBlueprintEndpoint(config.agentBlueprintId, endpoint, silent, options.dev);
+    await registerAgentBlueprintEndpoint(config.agentBlueprintId, endpoint, silent);
     updateGeneratedConfig(cwd, { messagingEndpoint: endpoint });
     config.messagingEndpoint = endpoint;
   }
@@ -228,10 +226,6 @@ export const agentBlueprintCreateCommand = new Command('create')
     '[OPTIONAL] Comma-separated Microsoft Graph delegated scopes (e.g. Mail.ReadWrite,Chat.ReadWrite) to grant and make inheritable by every agent identity created from this blueprint. Falls back to `teams config` agent-default-permissions when omitted.'
   )
   .option('--env <path>', '[OPTIONAL] Path to credentials file (.env or C# appsettings.json)')
-  .option(
-    '--dev',
-    '[OPTIONAL] Register the messaging endpoint against the dev-int TDP environment instead of production'
-  )
   .option('--json', '[OPTIONAL] Output as JSON')
   .action(
     wrapAction(async (nameArg: string | undefined, options: AgentBlueprintCreateOptions) => {

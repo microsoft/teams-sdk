@@ -3,7 +3,7 @@ import { apiFetch } from '../utils/http.js';
 import { invalidateAppDetails } from './app-details-cache.js';
 import { getCachedBot, setCachedBot, invalidateBot, type BotResource } from './bot-cache.js';
 import { logger } from '../utils/logger.js';
-import { DEV_INT_TDP_V2_BASE_URL, TDP_BASE_URL, TDP_V2_BASE_URL } from '../utils/tdp-host.js';
+import { TDP_BASE_URL, TDP_V2_BASE_URL } from '../utils/tdp-host.js';
 
 export type SignInAudience = 'AzureADMyOrg' | 'AzureADMultipleOrgs';
 
@@ -280,9 +280,8 @@ export async function updateBot(token: string, bot: BotDetails): Promise<void> {
   setCachedBot(bot.botId, { status: 'tm', bot });
 }
 
-function agentBlueprintBackendConfigurationUrl(agentBlueprintId: string, dev?: boolean): string {
-  const base = dev ? DEV_INT_TDP_V2_BASE_URL : TDP_V2_BASE_URL;
-  return `${base}/v1.0/agentblueprints/${encodeURIComponent(agentBlueprintId)}/backendConfiguration`;
+function agentBlueprintBackendConfigurationUrl(agentBlueprintId: string): string {
+  return `${TDP_V2_BASE_URL}/v1.0/agentblueprints/${encodeURIComponent(agentBlueprintId)}/backendConfiguration`;
 }
 
 /**
@@ -291,19 +290,13 @@ function agentBlueprintBackendConfigurationUrl(agentBlueprintId: string, dev?: b
  * Portal UI makes when switching a blueprint's config to "API based". This
  * call is a full replace: calling it again with a new URL simply overwrites
  * the previous callback, no prior clear needed.
- *
- * Pass `dev: true` to target the dev-int TDP environment instead of
- * production, in case Agent 365 message routing isn't fully live in prod
- * yet. Only this one call is ever affected -- every other TDP request
- * (blueprint creation, bot registration, etc.) always uses production.
  */
 export async function setAgentBlueprintBackendConfiguration(
   token: string,
   agentBlueprintId: string,
-  callbackUri: string,
-  dev?: boolean
+  callbackUri: string
 ): Promise<void> {
-  const response = await apiFetch(agentBlueprintBackendConfigurationUrl(agentBlueprintId, dev), {
+  const response = await apiFetch(agentBlueprintBackendConfigurationUrl(agentBlueprintId), {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -324,10 +317,9 @@ export async function setAgentBlueprintBackendConfiguration(
  */
 export async function clearAgentBlueprintBackendConfiguration(
   token: string,
-  agentBlueprintId: string,
-  dev?: boolean
+  agentBlueprintId: string
 ): Promise<void> {
-  const response = await apiFetch(agentBlueprintBackendConfigurationUrl(agentBlueprintId, dev), {
+  const response = await apiFetch(agentBlueprintBackendConfigurationUrl(agentBlueprintId), {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
