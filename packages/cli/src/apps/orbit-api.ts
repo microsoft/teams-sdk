@@ -1,3 +1,7 @@
+import AdmZip from 'adm-zip';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { staticsDir } from '../project/paths.js';
 import { CliError } from '../utils/errors.js';
 import { apiFetch } from '../utils/http.js';
 import { TDP_V2_BASE_URL } from '../utils/tdp-host.js';
@@ -141,8 +145,8 @@ function errorDetail(body: unknown, text: string): string {
 
 async function readOrbitBody(
   response: Response,
-  resource: 'app' | 'apps' | 'user settings',
-  action: 'fetch' | 'update' = 'fetch'
+  resource: 'app' | 'apps' | 'user settings' | 'app package' | 'icon',
+  action: 'fetch' | 'update' | 'upload' = 'fetch'
 ): Promise<unknown> {
   const text = await response.text();
   const body = decodeBody(text);
@@ -218,18 +222,20 @@ export async function updateOrbitApp(
 
   const operations: OrbitPatchOperation[] = [];
   appendPatchChanges(manifest, changes, '/applicationManifest', operations);
-  if (!operations.length) return { ...snapshot, changed: false, versionBumped: false };
-  if (!snapshot.etag || !/^"[^"]+"$/.test(snapshot.etag)) {
-    throw new CliError('API_ERROR', 'The app response did not contain a usable ETag. Read the app again before updating.');
-  }
-
   let previousVersion: string | undefined;
-  if ((options?.autoBumpVersion ?? true) && !Object.hasOwn(changes, 'version') && manifest.version) {
+  if ((operations.length || options?.assetsChanged) && (options?.autoBumpVersion ?? true)
+    && !Object.hasOwn(changes, 'version') && manifest.version) {
     const bumped = bumpPatchVersion(manifest.version);
     if (bumped) {
       previousVersion = manifest.version;
       operations.push({ op: 'replace', path: '/applicationManifest/version', value: bumped });
     }
+  }
+  if (!operations.length) {
+    return { ...snapshot, changed: options?.assetsChanged ?? false, versionBumped: false };
+  }
+  if (!snapshot.etag || !/^"[^"]+"$/.test(snapshot.etag)) {
+    throw new CliError('API_ERROR', 'The app response did not contain a usable ETag. Read the app again before updating.');
   }
   invalidateAppDetails(resourceId);
   const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/apps/${encodeURIComponent(resourceId)}`, {
@@ -253,6 +259,111 @@ export async function updateOrbitApp(
     versionBumped: previousVersion !== undefined,
     ...(previousVersion !== undefined ? { previousVersion } : {}),
   };
+}
+
+export async function downloadOrbitAppPackage(token: string, resourceId: string): Promise<Buffer> {
+  validateResourceId(resourceId);
+  const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/apps/${encodeURIComponent(resourceId)}/appPackage`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/zip' },
+    redirect: 'manual',
+  });
+  if (!response.ok) await readOrbitBody(response, 'app package');
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50) {
+    throw new CliError('API_ERROR', 'Invalid ZIP response for app package download.', undefined, response.status);
+  }
+  return bytes;
+}
+
+export async function replaceOrbitAppPackage(
+  token: string,
+  resourceId: string,
+  bytes: Buffer
+): Promise<OrbitAppSnapshot> {
+  validateResourceId(resourceId);
+  const form = new FormData();
+  form.append('AppPackageZip', new Blob([new Uint8Array(bytes)], { type: 'application/zip' }), 'app.zip');
+  invalidateAppDetails(resourceId);
+  const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/apps/${encodeURIComponent(resourceId)}/apppackage`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+    redirect: 'manual',
+  });
+  const body = await readOrbitBody(response, 'app package', 'upload');
+  if (!isAppResponse(body) || body.appId !== resourceId) {
+    throw new CliError('API_ERROR', 'Invalid app response after package upload.', undefined, response.status);
+  }
+  invalidateAppDetails(body.appId);
+  return { app: body, etag: response.headers.get('ETag') ?? undefined };
+}
+
+export async function uploadOrbitIcon(
+  token: string,
+  resourceId: string,
+  iconType: 'color' | 'outline',
+  bytes: Buffer
+): Promise<void> {
+  validateResourceId(resourceId);
+  const fileName = `${iconType}.png`;
+  const form = new FormData();
+  form.append('AppAsset', new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' }), fileName);
+  form.append('AssetName', fileName);
+  invalidateAppDetails(resourceId);
+  const response = await apiFetch(
+    `${TDP_V2_BASE_URL}/v1.0/apps/${encodeURIComponent(resourceId)}/assets/${iconType}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+      redirect: 'manual',
+    }
+  );
+  await readOrbitBody(response, 'icon', 'upload');
+}
+
+/** Preserve package entries while replacing the manifest for the selected resource. */
+export async function uploadManifestFromPackage(
+  token: string,
+  resourceId: string,
+  packageBuffer: Buffer,
+  manifestJson: string
+): Promise<void> {
+  const oldZip = new AdmZip(packageBuffer);
+  const entry = oldZip.getEntry('manifest.json');
+  const original: unknown = entry ? JSON.parse(entry.getData().toString('utf8')) : null;
+  const updated: unknown = JSON.parse(manifestJson);
+  if (!original || typeof original !== 'object' || !('id' in original)
+    || !updated || typeof updated !== 'object' || !('id' in updated)
+    || typeof original.id !== 'string' || original.id !== updated.id) {
+    throw new CliError('VALIDATION_CONFLICT', 'The replacement manifest must retain the existing app ID.');
+  }
+  const newZip = new AdmZip();
+  for (const asset of oldZip.getEntries()) {
+    if (asset.entryName === 'manifest.json') continue;
+    newZip.addFile(asset.entryName, asset.getData(), asset.comment, asset.attr);
+  }
+  newZip.addFile('manifest.json', Buffer.from(manifestJson, 'utf8'));
+  await replaceOrbitAppPackage(token, resourceId, newZip.toBuffer());
+}
+
+export async function uploadManifest(token: string, resourceId: string, manifestJson: string): Promise<void> {
+  let zipBuffer: Buffer;
+  try {
+    zipBuffer = await downloadOrbitAppPackage(token, resourceId);
+  } catch (error) {
+    if (error instanceof CliError && error.statusCode === 404) {
+      const zip = new AdmZip();
+      zip.addFile('manifest.json', Buffer.from(manifestJson, 'utf8'));
+      zip.addFile('color.png', readFileSync(join(staticsDir, 'color.png')));
+      zip.addFile('outline.png', readFileSync(join(staticsDir, 'outline.png')));
+      await replaceOrbitAppPackage(token, resourceId, zip.toBuffer());
+      return;
+    }
+    throw error;
+  }
+  await uploadManifestFromPackage(token, resourceId, zipBuffer, manifestJson);
 }
 
 export async function fetchOrbitApps(token: string): Promise<OrbitAppListSnapshot> {

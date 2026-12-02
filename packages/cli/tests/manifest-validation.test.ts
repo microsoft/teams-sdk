@@ -26,11 +26,11 @@ vi.mock('../src/utils/http.js', () => ({
   apiFetch: vi.fn(async () => ({ ok: true, json: async () => schema })),
 }));
 
-vi.mock('../src/apps/index.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/apps/index.js')>();
+vi.mock('../src/apps/orbit-api.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/apps/orbit-api.js')>();
   return {
     ...actual,
-    downloadAppPackage: vi.fn(),
+    downloadOrbitAppPackage: vi.fn(),
     uploadManifest: mockUploadManifest,
   };
 });

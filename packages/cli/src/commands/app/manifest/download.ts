@@ -40,7 +40,7 @@ export const manifestDownloadCommand = new Command('download')
         appId = appIdArg;
       } else {
         const picked = await pickApp();
-        appId = picked.app.appId;
+        appId = picked.app.teamsAppId;
         token = picked.token;
       }
 

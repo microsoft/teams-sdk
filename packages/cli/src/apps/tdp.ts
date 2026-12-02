@@ -4,6 +4,7 @@ import { invalidateAppDetails } from './app-details-cache.js';
 import { getCachedBot, setCachedBot, invalidateBot, type BotResource } from './bot-cache.js';
 import { logger } from '../utils/logger.js';
 import { TDP_BASE_URL, TDP_V2_BASE_URL } from '../utils/tdp-host.js';
+import { CliError } from '../utils/errors.js';
 
 export type SignInAudience = 'AzureADMyOrg' | 'AzureADMultipleOrgs';
 
@@ -92,31 +93,32 @@ export interface BotRegistration {
   name: string;
 }
 
-export async function importAppPackage(
-  token: string,
-  zipBuffer: Buffer,
-  overwrite?: boolean
-): Promise<ImportedApp> {
-  const query = overwrite ? '?overwriteIfAppAlreadyExists=true' : '';
-  const response = await apiFetch(`${TDP_BASE_URL}/appdefinitions/v2/import${query}`, {
+export async function importAppPackage(token: string, zipBuffer: Buffer): Promise<ImportedApp> {
+  const form = new FormData();
+  form.append('AppPackageZip', new Blob([new Uint8Array(zipBuffer)], { type: 'application/zip' }), 'app.zip');
+  const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/apps/apppackage`, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/zip',
-    },
-    body: new Uint8Array(zipBuffer),
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+    redirect: 'manual',
   });
-
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to import app package: ${response.status} ${error}`);
+    const detail = await response.text();
+    throw new CliError('API_ERROR', `Failed to import app package: ${response.status} ${detail}`, undefined, response.status);
   }
-
-  const imported = (await response.json()) as ImportedApp;
-  // A package import rewrites the app definition server-side outside the
-  // updateAppDetails path, so any cached details for this app are now stale.
-  invalidateAppDetails(imported.teamsAppId);
-  return imported;
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new CliError('API_ERROR', 'Invalid JSON response after package import.', undefined, response.status);
+  }
+  if (!body || typeof body !== 'object' || !('appId' in body)
+    || typeof body.appId !== 'string' || !body.appId.trim()) {
+    throw new CliError('API_ERROR', 'Invalid app ID response after package import.', undefined, response.status);
+  }
+  invalidateAppDetails(body.appId);
+  return { teamsAppId: body.appId };
 }
 
 export async function registerBot(

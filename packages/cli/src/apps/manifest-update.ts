@@ -1,6 +1,6 @@
 import AdmZip from 'adm-zip';
 import { getProperty, hasProperty } from 'dot-prop';
-import { downloadAppPackage, uploadManifestFromPackage } from './api.js';
+import { downloadOrbitAppPackage, uploadManifestFromPackage } from './orbit-api.js';
 import {
   formatManifestValidationIssues,
   validateTeamsManifestSchema,
@@ -65,7 +65,7 @@ async function downloadManifestPackage(
   token: string,
   teamsAppId: string
 ): Promise<DownloadedManifestPackage> {
-  const packageBuffer = await downloadAppPackage(token, teamsAppId);
+  const packageBuffer = await downloadOrbitAppPackage(token, teamsAppId);
   return { manifest: readManifestJsonFromPackage(packageBuffer), packageBuffer };
 }
 
@@ -196,7 +196,7 @@ export async function applyManifestUpdate(
     };
   }
 
-  await uploadManifestFromPackage(options.token, packageBuffer, JSON.stringify(manifest, null, 2));
+  await uploadManifestFromPackage(options.token, options.teamsAppId, packageBuffer, JSON.stringify(manifest, null, 2));
 
   const shouldVerify = options.verifyUpload !== false;
   const unpreservedChanges = shouldVerify

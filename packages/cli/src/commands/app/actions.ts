@@ -3,7 +3,8 @@ import pc from 'picocolors';
 import { writeFile } from 'node:fs/promises';
 import { createSilentSpinner } from '../../utils/spinner.js';
 import { showUpdateMenu } from './update.js';
-import { fetchAppDetail, showAppDetail, downloadAppPackage, installLink, portalLink } from '../../apps/index.js';
+import { fetchAppDetail, showAppDetail, installLink, portalLink } from '../../apps/index.js';
+import { downloadOrbitAppPackage } from '../../apps/orbit-api.js';
 import { getAccount } from '../../auth/index.js';
 import { logger } from '../../utils/logger.js';
 import { downloadManifest } from './manifest/actions.js';
@@ -50,7 +51,7 @@ export async function showAppActions(app: AppSummary, token: string): Promise<vo
     } else if (action === 'package') {
       const outputPath = `${(app.appName || app.appId).replace(/\s+/g, '-')}.zip`;
       const spinner = createSilentSpinner('Downloading package...').start();
-      const packageBuffer = await downloadAppPackage(token, app.appId);
+      const packageBuffer = await downloadOrbitAppPackage(token, app.teamsAppId);
       spinner.stop();
       await writeFile(outputPath, packageBuffer);
       logger.info(pc.green(`Package saved to ${outputPath}`));
@@ -60,7 +61,7 @@ export async function showAppActions(app: AppSummary, token: string): Promise<vo
         default: '',
       });
       try {
-        await downloadManifest(token, app.appId, savePath || undefined);
+        await downloadManifest(token, app.teamsAppId, savePath || undefined);
       } catch (error) {
         logger.error(pc.red(error instanceof Error ? error.message : 'Unknown error'));
       }

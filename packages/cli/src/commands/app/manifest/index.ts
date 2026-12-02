@@ -42,7 +42,7 @@ export const appManifestCommand = new Command('manifest')
           });
 
           try {
-            await downloadManifest(picked.token, app.appId, savePath || undefined);
+            await downloadManifest(picked.token, picked.app.teamsAppId, savePath || undefined);
           } catch (error) {
             logger.error(pc.red(error instanceof Error ? error.message : 'Unknown error'));
             if (error instanceof CliError && error.suggestion) {

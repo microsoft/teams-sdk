@@ -17,11 +17,11 @@ vi.mock('@inquirer/prompts', () => ({
   confirm: (...args: unknown[]) => mockConfirm(...args),
 }));
 
-vi.mock('../src/apps/api.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/apps/api.js')>();
+vi.mock('../src/apps/orbit-api.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/apps/orbit-api.js')>();
   return {
     ...actual,
-    downloadAppPackage: (...args: unknown[]) => mockDownloadAppPackage(...args),
+    downloadOrbitAppPackage: (...args: unknown[]) => mockDownloadAppPackage(...args),
     uploadManifest: (...args: unknown[]) => mockUploadManifest(...args),
     uploadManifestFromPackage: (...args: unknown[]) => mockUploadManifest(...args),
   };

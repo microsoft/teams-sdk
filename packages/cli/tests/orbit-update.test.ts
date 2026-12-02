@@ -118,6 +118,15 @@ describe('Orbit app definition updates', () => {
     expect(operations()).toHaveLength(1);
   });
 
+  it('does not PATCH a completed asset change when automatic versioning is disabled', async () => {
+    initial();
+    const result = await updateOrbitApp('app-token', 'resource-id', () => ({}), {
+      assetsChanged: true, autoBumpVersion: false,
+    });
+    expect(result).toMatchObject({ changed: true, versionBumped: false });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it.each([
     { version: '1.0', expected: '1.1' },
     { version: 'not-a-version', expected: undefined },

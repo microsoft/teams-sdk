@@ -29,12 +29,12 @@ export function validatePngIcon(buf: Buffer, expectedSize: 32 | 192): void {
 }
 
 /**
- * Read a PNG icon file from disk, validate it, and return the buffer + base64 string.
+ * Read a PNG icon file from disk and validate it.
  */
 export function readAndValidateIcon(
   filePath: string,
   expectedSize: 32 | 192
-): { buffer: Buffer; base64: string } {
+): { buffer: Buffer } {
   const resolved = path.resolve(filePath);
 
   if (!fs.existsSync(resolved)) {
@@ -56,5 +56,5 @@ export function readAndValidateIcon(
   }
   validatePngIcon(buffer, expectedSize);
 
-  return { buffer, base64: buffer.toString('base64') };
+  return { buffer };
 }

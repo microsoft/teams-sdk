@@ -11,13 +11,11 @@ const mocks = vi.hoisted(() => ({
   info: vi.fn(),
   select: vi.fn(),
   input: vi.fn(),
-  uploadIcon: vi.fn(),
   fetchApp: vi.fn(),
   fetchAppDetailsV2: vi.fn(),
-  updateAppDetails: vi.fn(),
 }));
 vi.mock('../src/utils/icon.js', () => ({
-  readAndValidateIcon: () => ({ base64: 'image-bytes' }),
+  readAndValidateIcon: () => ({ buffer: Buffer.from('image-bytes') }),
 }));
 vi.mock('../src/auth/index.js', () => ({
   getAccount: async () => ({ tenantId: 'tenant-id' }),
@@ -41,9 +39,9 @@ vi.mock('nanospinner', () => ({
     start() { return this; }, stop: vi.fn(), success: vi.fn(), error: vi.fn(),
   }),
 }));
-vi.mock('../src/apps/api.js', () => ({
+vi.mock('../src/apps/api.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/apps/api.js')>(),
   fetchApp: mocks.fetchApp, fetchAppDetailsV2: mocks.fetchAppDetailsV2,
-  updateAppDetails: mocks.updateAppDetails, uploadIcon: mocks.uploadIcon,
 }));
 
 function profile(): OrbitAppResponse {
@@ -89,6 +87,11 @@ describe('app definition workflows', () => {
     vi.stubGlobal('fetch', fetchMock);
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).startsWith(`${baseUrl}/assets/`)) {
+        expect(init?.method).toBe('POST');
+        expect(init?.body).toBeInstanceOf(FormData);
+        return new Response(null, { status: 200 });
+      }
       expect(url).toBe(baseUrl);
       if (init?.method === 'PATCH') {
         expect(new Headers(init.headers).get('If-Match')).toBe('"current"');
@@ -138,7 +141,6 @@ describe('app definition workflows', () => {
       needsReinstall: true,
     });
     expect(mocks.fetchApp).not.toHaveBeenCalled();
-    expect(mocks.updateAppDetails).not.toHaveBeenCalled();
     expect(mocks.info).not.toHaveBeenCalled();
   });
 
@@ -167,7 +169,6 @@ describe('app definition workflows', () => {
       op: 'replace', path: '/applicationManifest/name/short', value: 'New name',
     });
     expect(details.shortName).toBe('Saved name');
-    expect(mocks.updateAppDetails).not.toHaveBeenCalled();
     expect(getCachedAppDetails('resource-id')).toBeUndefined();
   });
 
@@ -218,26 +219,43 @@ describe('app definition workflows', () => {
     }));
   });
 
-  it('keeps icon combinations on the package workflow without Orbit reads or PATCHes', async () => {
-    const before = toAppDetails(profile());
-    const after = { ...before, shortName: 'New name' };
-    mocks.fetchApp.mockResolvedValue({
-      teamsAppId: 'resource-id', appId: 'manifest-id', bots: [{ botId: 'bot-id' }],
-    });
-    mocks.fetchAppDetailsV2.mockResolvedValueOnce(before).mockResolvedValue(after);
-    mocks.updateAppDetails.mockResolvedValue(after);
+  it('uploads both icons then applies definition changes with one version bump', async () => {
     await appUpdateCommand.parseAsync([
-      'resource-id', '--name', 'New name', '--color-icon', 'color.png', '--json',
+      'resource-id', '--name', 'New name', '--color-icon', 'color.png', '--outline-icon', 'outline.png', '--json',
     ], { from: 'user' });
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(mocks.uploadIcon).toHaveBeenCalledWith('app-token', 'resource-id', 'color', 'image-bytes',
-      { autoBumpVersion: false });
-    expect(mocks.updateAppDetails).toHaveBeenCalledWith('app-token', 'resource-id',
-      { version: '1.0.1' }, { autoBumpVersion: false });
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      [`${baseUrl}/assets/color`, 'POST'],
+      [`${baseUrl}/assets/outline`, 'POST'],
+      [baseUrl, 'GET'],
+      [baseUrl, 'PATCH'],
+    ]);
+    expect(operations.filter(operation => operation.path === '/applicationManifest/version')).toEqual([
+      { op: 'replace', path: '/applicationManifest/version', value: '1.0.1' },
+    ]);
     expect(mocks.outputJson).toHaveBeenCalledWith({
-      teamsAppId: 'resource-id', updated: { shortName: 'New name', colorIcon: true, version: '1.0.1' },
+      teamsAppId: 'resource-id',
+      updated: { shortName: 'New name', colorIcon: true, outlineIcon: true, version: '1.0.1' },
       needsReinstall: true,
+    });
+    expect(mocks.fetchApp).not.toHaveBeenCalled();
+    expect(mocks.fetchAppDetailsV2).not.toHaveBeenCalled();
+  });
+
+  it('bumps an icon-only update even if the returned manifest is otherwise unchanged', async () => {
+    await appUpdateCommand.parseAsync([
+      'resource-id', '--color-icon', 'color.png', '--json',
+    ], { from: 'user' });
+    expect(operations).toEqual([{ op: 'replace', path: '/applicationManifest/version', value: '1.0.1' }]);
+  });
+
+  it('keeps an explicit version with icon updates without an automatic reinstall flag', async () => {
+    await appUpdateCommand.parseAsync([
+      'resource-id', '--outline-icon', 'outline.png', '--version', '2.0.0', '--json',
+    ], { from: 'user' });
+    expect(operations).toEqual([{ op: 'replace', path: '/applicationManifest/version', value: '2.0.0' }]);
+    expect(mocks.outputJson).toHaveBeenCalledWith({
+      teamsAppId: 'resource-id', updated: { outlineIcon: true, version: '2.0.0' },
     });
   });
 
@@ -259,7 +277,6 @@ describe('app definition workflows', () => {
         },
       });
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(mocks.updateAppDetails).not.toHaveBeenCalled();
     } finally {
       exit.mockRestore();
     }

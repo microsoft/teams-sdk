@@ -171,6 +171,7 @@ export type OrbitPatchOperation =
 
 export interface OrbitAppUpdateOptions {
   autoBumpVersion?: boolean;
+  assetsChanged?: boolean;
 }
 
 export interface OrbitAppUpdateResult extends OrbitAppSnapshot {

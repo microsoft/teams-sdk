@@ -4,7 +4,6 @@ import type { OrbitApplicationManifest, OrbitAppResponse, OrbitManifestUpdates }
 const mockFetchApp = vi.fn();
 const mockFetchBot = vi.fn();
 const mockUpdateBot = vi.fn();
-const mockUpdateAppDetails = vi.fn();
 const mockFetchAppDetailsV2 = vi.fn();
 const mockFetchAppDetail = vi.fn();
 const mockCreateBot = vi.fn();
@@ -49,7 +48,6 @@ vi.mock('../src/apps/index.js', async (importOriginal) => {
     fetchApp: mockFetchApp,
     fetchBot: mockFetchBot,
     updateBot: mockUpdateBot,
-    updateAppDetails: mockUpdateAppDetails,
     fetchAppDetailsV2: mockFetchAppDetailsV2,
     fetchAppDetail: mockFetchAppDetail,
     showBasicInfoEditor: vi.fn(),
@@ -63,7 +61,6 @@ vi.mock('../src/apps/index.js', async (importOriginal) => {
     }),
     discoverAzureBot: mockDiscoverAzureBot,
     getAzureBotEndpoint: mockGetAzureBotEndpoint,
-    uploadIcon: vi.fn(),
     createAadAppViaTdp: mockCreateAadAppViaTdp,
     createClientSecret: vi.fn().mockResolvedValue({ secretText: 'fake-secret-text' }),
     getAadAppByClientId: vi.fn().mockResolvedValue({ id: 'aad-object-id' }),
@@ -176,7 +173,6 @@ describe('shared command validation', () => {
       isSingleTenant: true,
     });
     mockUpdateBot.mockResolvedValue(undefined);
-    mockUpdateAppDetails.mockResolvedValue(undefined);
     mockFetchAppDetailsV2.mockResolvedValue({
       teamsAppId: 'some-app-id',
       appId: 'aad-object-id',
@@ -375,7 +371,6 @@ describe('shared command validation', () => {
     expect(definitionChanges).toEqual({
       validDomains: ['*.botframework.com', 'example.com'], name: { short: 'Trimmed Name' },
     });
-    expect(mockUpdateAppDetails).not.toHaveBeenCalled();
     expect(jsonOutput).toEqual(
       expect.objectContaining({
         updated: expect.objectContaining({

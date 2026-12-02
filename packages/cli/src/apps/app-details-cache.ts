@@ -7,9 +7,8 @@ import { createResourceCache } from '../utils/resource-cache.js';
  *
  * The CLI runs as a fresh process per invocation, so this cache lives only for
  * the lifetime of a single command — there is no cross-process staleness risk
- * and no need for a TTL. Writes that return the authoritative object
- * (`updateAppDetails`) refresh the cache; writes that bypass `updateAppDetails`
- * (e.g. manifest/package imports) call {@link invalidateAppDetails}.
+ * and no need for a TTL. Definition, package, and asset writes call
+ * {@link invalidateAppDetails}.
  */
 const cache = createResourceCache<AppDetails>();
 

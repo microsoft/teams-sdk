@@ -3,11 +3,8 @@ import { select, input, checkbox } from '@inquirer/prompts';
 import pc from 'picocolors';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../../auth/index.js';
 import {
-  fetchApp,
   fetchBot,
   updateBot,
-  updateAppDetails,
-  fetchAppDetailsV2,
   showBasicInfoEditor,
   getBotLocation,
   createAzureBotHandler,
@@ -17,7 +14,6 @@ import {
   normalizeAppMetadata,
   validateAppMetadata,
   validateEndpoint,
-  uploadIcon,
   formatVersionBumpReinstallHint,
   logVersionBumpReinstallHint,
   getBotCommunicationConfiguration,
@@ -30,24 +26,15 @@ import { outputJson } from '../../utils/json-output.js';
 import { logger } from '../../utils/logger.js';
 import { pickApp } from '../../utils/app-picker.js';
 import { createSilentSpinner } from '../../utils/spinner.js';
-import { bumpPatchVersion, stableStringify } from '../../utils/version.js';
 import { MESSAGING_MODE_RESTART_HINT, parseMessagingMode, promptMessagingMode } from './messaging-mode.js';
 import type { AppSummary, AppDetails } from '../../apps/types.js';
 import type { BotDetails } from '../../apps/tdp.js';
 import type { BotLocation } from '../../apps/bot-location.js';
 import type { BotScope } from '../../apps/manifest.js';
-import { fetchOrbitApp, toAppDetails, updateOrbitApp } from '../../apps/orbit-api.js';
+import { fetchOrbitApp, toAppDetails, updateOrbitApp, uploadOrbitIcon } from '../../apps/orbit-api.js';
 import { buildDefinitionUpdates, buildDefinitionScopeUpdates, toDefinitionResult } from '../../apps/definition.js';
 
 const VALID_SCOPES: BotScope[] = ['personal', 'team', 'groupChat', 'copilot'];
-
-/**
- * Build the partial AppDetails update for a scope change.
- * Keeps personal tabs and the `copilotAgents` block consistent with the selected scopes.
- */
-export function buildScopeUpdates(appDetails: AppDetails, newScopes: BotScope[]): Partial<AppDetails> {
-  return buildDefinitionScopeUpdates(appDetails, newScopes);
-}
 
 interface UpdateOptions {
   endpoint?: string;
@@ -377,26 +364,28 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
           message: 'Color icon path (192x192 PNG, leave empty to skip):',
         })) || undefined;
 
-      if (colorPath) {
-        const { base64 } = readAndValidateIcon(colorPath, 192);
-        const iconSpinner = createSilentSpinner('Uploading color icon...').start();
-        await uploadIcon(token, app.teamsAppId, 'color', base64);
-        iconSpinner.success({ text: 'Color icon uploaded' });
-      }
-
       const outlinePath =
         (await input({
           message: 'Outline icon path (32x32 PNG, leave empty to skip):',
         })) || undefined;
 
-      if (outlinePath) {
-        const { base64 } = readAndValidateIcon(outlinePath, 32);
+      const color = colorPath ? readAndValidateIcon(colorPath, 192) : undefined;
+      const outline = outlinePath ? readAndValidateIcon(outlinePath, 32) : undefined;
+      if (color) {
+        const iconSpinner = createSilentSpinner('Uploading color icon...').start();
+        await uploadOrbitIcon(token, app.teamsAppId, 'color', color.buffer);
+        iconSpinner.success({ text: 'Color icon uploaded' });
+      }
+      if (outline) {
         const iconSpinner = createSilentSpinner('Uploading outline icon...').start();
-        await uploadIcon(token, app.teamsAppId, 'outline', base64);
+        await uploadOrbitIcon(token, app.teamsAppId, 'outline', outline.buffer);
         iconSpinner.success({ text: 'Outline icon uploaded' });
       }
-
-      if (!colorPath && !outlinePath) {
+      if (color || outline) {
+        const result = await updateOrbitApp(token, app.teamsAppId, () => ({}), { assetsChanged: true });
+        appDetails = toAppDetails(result.app);
+        logVersionBumpReinstallHint(toDefinitionResult(result));
+      } else {
         logger.info(pc.dim('\nNo changes made.'));
       }
       continue;
@@ -565,14 +554,11 @@ export const appUpdateCommand = new Command('update')
       }
 
       // Scripting mode: apply all mutation flags
-      // Snapshot before updates for version-bump comparison (skip if user set --version)
-      const usePackageApi = Boolean(colorIconData || outlineIconData);
-      const orbitDetails = !usePackageApi && (options.endpoint || messagingMode !== undefined)
+      const needsScopePrecheck = options.scopes !== undefined && Boolean(colorIconData || outlineIconData);
+      const app = options.endpoint || messagingMode !== undefined || needsScopePrecheck
         ? toAppDetails((await fetchOrbitApp(token, appId)).app) : undefined;
-      const app = usePackageApi ? await fetchApp(token, appId) : orbitDetails;
-      let detailsBefore: AppDetails | undefined;
-      if (usePackageApi && !options.version) {
-        detailsBefore = await fetchAppDetailsV2(token, appId);
+      if (needsScopePrecheck && !app?.bots?.length) {
+        throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
       }
 
       const allUpdates: AppUpdateOutput['updated'] = {};
@@ -653,18 +639,6 @@ export const appUpdateCommand = new Command('update')
           }
         }
 
-        // Update validDomains with the new endpoint's domain (fresh fetch to avoid stale data)
-        const currentDetails = usePackageApi ? await fetchAppDetailsV2(token, appId) : orbitDetails;
-        const domains = currentDetails?.validDomains ?? [];
-        const domain = extractDomain(options.endpoint);
-        endpointValidDomains = domains;
-        if (usePackageApi && domain && !domains.includes(domain)) {
-          const domainSpinner = createSilentSpinner('Updating valid domains...', silent).start();
-          endpointValidDomains = [...domains, domain];
-          await updateAppDetails(token, appId, { validDomains: endpointValidDomains }, { autoBumpVersion: false });
-          domainSpinner.success({ text: `Added ${domain} to valid domains` });
-        }
-
         allUpdates.endpoint = options.endpoint;
       }
 
@@ -689,21 +663,6 @@ export const appUpdateCommand = new Command('update')
         endpointBotId ??= modeBotId;
       }
 
-      // --- Scopes ---
-      if (usePackageApi && options.scopes !== undefined) {
-        if (!app?.bots || app.bots.length === 0) {
-          throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
-        }
-
-        const parsed = options.scopes.split(/[\s,]+/).filter(Boolean) as BotScope[];
-        const currentDetails = detailsBefore ?? await fetchAppDetailsV2(token, appId);
-        const scopeUpdates = buildScopeUpdates(currentDetails, parsed);
-        const spinner = createSilentSpinner('Updating scopes...', silent).start();
-        await updateAppDetails(token, appId, scopeUpdates, { autoBumpVersion: false });
-        spinner.success({ text: `Scopes updated: ${(scopeUpdates.bots?.[0]?.scopes ?? []).join(', ')}` });
-        allUpdates.scopes = scopeUpdates.bots?.[0]?.scopes as string[];
-      }
-
       // --- Basic info fields (validation already done upfront) ---
       if (options.name !== undefined) allUpdates.shortName = options.name;
       if (options.longName !== undefined) allUpdates.longName = options.longName;
@@ -723,11 +682,24 @@ export const appUpdateCommand = new Command('update')
         allUpdates.webApplicationInfoResource = options.webAppInfoResource;
       }
 
+      if (colorIconData) {
+        const spinner = createSilentSpinner('Uploading color icon...', silent).start();
+        await uploadOrbitIcon(token, appId, 'color', colorIconData.buffer);
+        spinner.success({ text: 'Color icon uploaded' });
+        allUpdates.colorIcon = true;
+      }
+      if (outlineIconData) {
+        const spinner = createSilentSpinner('Uploading outline icon...', silent).start();
+        await uploadOrbitIcon(token, appId, 'outline', outlineIconData.buffer);
+        spinner.success({ text: 'Outline icon uploaded' });
+        allUpdates.outlineIcon = true;
+      }
+
       // Apply basic info updates (endpoint and icons use separate API calls)
       const { endpoint: _ep, socketMode: _sm, scopes: _sc, colorIcon: _ci, outlineIcon: _oi, ...basicInfoUpdates } = allUpdates;
       let versionBumped = false;
-      if (!usePackageApi && (Object.keys(basicInfoUpdates).length > 0
-        || options.scopes !== undefined || options.endpoint !== undefined)) {
+      if (Object.keys(basicInfoUpdates).length > 0 || options.scopes !== undefined
+        || options.endpoint !== undefined || colorIconData || outlineIconData) {
         const spinner = createSilentSpinner('Updating app details...', silent).start();
         let addedDomain: string | undefined;
         const result = await updateOrbitApp(token, appId, manifest => {
@@ -748,7 +720,7 @@ export const appUpdateCommand = new Command('update')
             }
           }
           return updates;
-        });
+        }, { assetsChanged: Boolean(colorIconData || outlineIconData) });
         versionBumped = result.versionBumped;
         if (versionBumped) {
           allUpdates.version = result.app.appProfile.appDetails.applicationManifest.version ?? '';
@@ -763,55 +735,6 @@ export const appUpdateCommand = new Command('update')
           }
           if (versionBumped) {
             logger.info(pc.dim(formatVersionBumpReinstallHint(result.previousVersion, allUpdates.version)));
-          }
-        }
-      } else if (usePackageApi && Object.keys(basicInfoUpdates).length > 0) {
-        const spinner = createSilentSpinner('Updating app details...', silent).start();
-        await updateAppDetails(token, appId, basicInfoUpdates, { autoBumpVersion: false });
-        spinner.success({ text: 'App details updated successfully' });
-
-        if (!options.json) {
-          for (const [key, value] of Object.entries(basicInfoUpdates)) {
-            const label = key
-              .replace(/([A-Z])/g, ' $1')
-              .toLowerCase()
-              .trim();
-            logger.info(`${pc.dim(label + ':')} ${value}`);
-          }
-        }
-      }
-
-      // --- Icons ---
-      if (colorIconData) {
-        const spinner = createSilentSpinner('Uploading color icon...', silent).start();
-        await uploadIcon(token, appId, 'color', colorIconData.base64, { autoBumpVersion: false });
-        spinner.success({ text: 'Color icon uploaded' });
-        allUpdates.colorIcon = true;
-      }
-
-      if (outlineIconData) {
-        const spinner = createSilentSpinner('Uploading outline icon...', silent).start();
-        await uploadIcon(token, appId, 'outline', outlineIconData.base64, { autoBumpVersion: false });
-        spinner.success({ text: 'Outline icon uploaded' });
-        allUpdates.outlineIcon = true;
-      }
-
-      // Single version bump after all updates (skip if user set --version explicitly)
-      if (detailsBefore) {
-        const detailsAfter = await fetchAppDetailsV2(token, appId);
-        const { version: _bv, ...beforeSnapshot } = detailsBefore;
-        const { version: _av, ...afterSnapshot } = detailsAfter;
-        const contentChanged = stableStringify(beforeSnapshot) !== stableStringify(afterSnapshot);
-
-        if (contentChanged) {
-          const bumped = bumpPatchVersion(detailsAfter.version);
-          if (bumped) {
-            await updateAppDetails(token, appId, { version: bumped }, { autoBumpVersion: false });
-            versionBumped = true;
-            allUpdates.version = bumped;
-            if (!silent) {
-              logger.info(pc.dim(formatVersionBumpReinstallHint(detailsAfter.version, bumped)));
-            }
           }
         }
       }

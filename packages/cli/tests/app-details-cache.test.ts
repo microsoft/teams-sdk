@@ -21,31 +21,23 @@ const baseDetails: AppDetails = {
   accentColor: '#FFFFFF',
 };
 
-// Server-side current state, mutated by POSTs so reads reflect writes.
 let serverState: AppDetails = structuredClone(baseDetails);
 let getCount = 0;
-let postCount = 0;
 
 vi.mock('../src/utils/http.js', () => ({
-  apiFetch: vi.fn(async (_url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') {
-      postCount++;
-      serverState = { ...serverState, ...(JSON.parse(init.body as string) as AppDetails) };
-      return { ok: true, json: async () => structuredClone(serverState) };
-    }
+  apiFetch: vi.fn(async () => {
     getCount++;
     return { ok: true, json: async () => structuredClone(serverState) };
   }),
 }));
 
-import { fetchAppDetailsV2, updateAppDetails } from '../src/apps/api.js';
+import { fetchAppDetailsV2 } from '../src/apps/api.js';
 import { invalidateAppDetails } from '../src/apps/app-details-cache.js';
 
 describe('app details in-memory cache', () => {
   beforeEach(() => {
     serverState = structuredClone(baseDetails);
     getCount = 0;
-    postCount = 0;
     invalidateAppDetails();
   });
 
@@ -63,20 +55,6 @@ describe('app details in-memory cache', () => {
     await fetchAppDetailsV2('token', 'app-1', { force: true });
 
     expect(getCount).toBe(2);
-  });
-
-  it('refreshes the cache from an update so later reads need no extra GET', async () => {
-    // Prime the cache.
-    await fetchAppDetailsV2('token', 'app-1');
-    expect(getCount).toBe(1);
-
-    // updateAppDetails does its own read-modify-write internally.
-    await updateAppDetails('token', 'app-1', { shortName: 'Renamed' }, { autoBumpVersion: false });
-
-    const after = await fetchAppDetailsV2('token', 'app-1');
-    expect(after.shortName).toBe('Renamed');
-    // No GET beyond the initial prime: the update wrote the fresh object into the cache.
-    expect(getCount).toBe(1);
   });
 
   it('re-fetches after invalidateAppDetails(id)', async () => {

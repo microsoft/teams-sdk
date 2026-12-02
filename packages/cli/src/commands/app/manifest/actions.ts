@@ -5,11 +5,10 @@ import pc from 'picocolors';
 import { confirm } from '@inquirer/prompts';
 import {
   appMetadataFromManifest,
-  downloadAppPackage,
-  uploadManifest,
   validateAppMetadata,
   type TeamsManifest,
 } from '../../../apps/index.js';
+import { downloadOrbitAppPackage, uploadManifest, uploadManifestFromPackage } from '../../../apps/orbit-api.js';
 import {
   formatManifestValidationIssues,
   validateTeamsManifestSchema,
@@ -38,7 +37,7 @@ export async function downloadManifest(
 
   let manifestJson: unknown;
   try {
-    const packageBuffer = await downloadAppPackage(token, appId);
+    const packageBuffer = await downloadOrbitAppPackage(token, appId);
     const zip = new AdmZip(packageBuffer);
     const manifestEntry = zip.getEntry('manifest.json');
 
@@ -155,9 +154,10 @@ export async function uploadManifestFromFile(
 
   // Auto-bump version if enabled and version is parseable
   let versionBumped = false;
+  let packageBuffer: Buffer | undefined;
   if (autoBumpVersion && manifest.version) {
     try {
-      const packageBuffer = await downloadAppPackage(token, teamsAppId);
+      packageBuffer = await downloadOrbitAppPackage(token, teamsAppId);
       const zip = new AdmZip(packageBuffer);
       const serverEntry = zip.getEntry('manifest.json');
 
@@ -184,14 +184,19 @@ export async function uploadManifestFromFile(
           }
         }
       }
-    } catch {
-      // Failed to download/compare (e.g. first upload) — skip auto-bumping
+    } catch (error) {
+      if (!(error instanceof CliError) || error.statusCode !== 404) throw error;
     }
   }
 
   const spinner = createSilentSpinner('Uploading manifest...', silent).start();
   try {
-    await uploadManifest(token, teamsAppId, JSON.stringify(manifest, null, 2));
+    const manifestJson = JSON.stringify(manifest, null, 2);
+    if (packageBuffer) {
+      await uploadManifestFromPackage(token, teamsAppId, packageBuffer, manifestJson);
+    } else {
+      await uploadManifest(token, teamsAppId, manifestJson);
+    }
   } catch (error) {
     spinner.error({ text: 'Upload failed' });
     throw error;
