@@ -194,11 +194,11 @@ The download span and the requests counter have these attributes:
 |---|---|
 | `files.download.token` | `sent` or `not_sent` |
 | `files.download.stopped` | Whether the download stopped before sending a request |
-| `files.download.no_token_reason` | `no_credential`, `agentic_identity`, `credential_failed`, `no_tenant`, `client_secret_token`, `not_sharepoint`, or `not_teams` |
+| `files.download.no_token_reason` | `no_credential`, `credential_failed`, `client_secret_token`, or `unexpected_activity` |
 | `files.download.url.pre_authorized` | Whether the URL is pre-authorized, so it works without a token |
 | `files.download.url.expired` | After a `401` or `403`, whether the link had expired: `true`, `false`, or `unknown` when the SDK can't tell. `true` is reported as an expired link, and so is `unknown` when no token was sent. |
 | `files.download.error_reason` | `expired`, `refused`, `not_found`, `throttled`, `failed`, `network` when no response arrived, or `cancelled` when the download was cancelled |
-| `auth.credential.kind` | `certificate`, `federated_identity`, `managed_identity`, `token_function`, or `none` |
+| `auth.credential.kind` | `certificate`, `federated_identity`, `managed_identity`, `token_function`, `agentic_app` (an agentic app instance's own token), or `none` |
 | `http.response.status_code` | The response's status |
 
 The download span also has `files.download.error_code`, the service's error code when the response gives one.
