@@ -1,9 +1,7 @@
 ---
-sidebar_position: 1
+unlisted: true
 ---
 
-# Teams Developer CLI
+import DocumentationRedirect from '@site/src/components/DocumentationRedirect';
 
-The Teams Developer CLI documentation has moved to its own section.
-
-**[Go to CLI Documentation](/cli)**
+<DocumentationRedirect to="https://learn.microsoft.com/microsoftteams/platform/teams-developer-cli-overview" />
