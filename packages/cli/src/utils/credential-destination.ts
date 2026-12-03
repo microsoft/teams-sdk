@@ -8,8 +8,12 @@ const CUSTOM = '\0custom';
 const TERMINAL = '\0terminal';
 
 // Standard credential destinations for a .NET project, in the order they are
-// offered interactively. appsettings.json is first to match the default fallback.
+// offered interactively. appsettings.Development.json is first to match the
+// default fallback below -- it's the file scaffolded projects already write
+// secrets to (see project/scaffold.ts) and, unlike the shared appsettings.json,
+// is conventionally local-only/untracked rather than committed.
 const CSHARP_DESTINATIONS = [
+  'appsettings.Development.json',
   'appsettings.json',
   path.join('Properties', 'launchSettings.json'),
 ];
@@ -93,8 +97,8 @@ export interface ResolveCredentialDestinationOptions {
  * - Explicit --env path always wins.
  * - Interactive: prompt with C#-aware suggestions, or a free-text path for
  *   non-C# projects.
- * - Non-interactive (default flow): fall back to appsettings.json for a
- *   detected C# project; otherwise undefined (show in terminal / JSON output).
+ * - Non-interactive (default flow): always undefined (show in terminal /
+ *   JSON output) — no implicit write is ever guessed, C# included.
  * - JSON mode never writes implicitly — only an explicit --env path is honored.
  */
 export async function resolveCredentialDestination(
@@ -102,22 +106,17 @@ export async function resolveCredentialDestination(
 ): Promise<string | undefined> {
   if (opts.explicit) return opts.explicit;
 
-  const cwd = opts.cwd ?? process.cwd();
-  const projectDir = detectCsharpProjectDir(cwd);
-
   if (opts.interactive && !opts.json) {
+    const cwd = opts.cwd ?? process.cwd();
+    const projectDir = detectCsharpProjectDir(cwd);
     if (projectDir) {
       return promptCredentialDestination(projectDir);
     }
     const custom = await input({
       message:
-        'Path to credentials file, e.g. .env or appsettings.json (leave empty to show in terminal):',
+        'Path to credentials file, e.g. .env or appsettings.Development.json (leave empty to show in terminal):',
     });
     return custom.trim() || undefined;
-  }
-
-  if (projectDir && !opts.json) {
-    return path.join(projectDir, 'appsettings.json');
   }
 
   return undefined;

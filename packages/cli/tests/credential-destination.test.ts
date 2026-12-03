@@ -85,7 +85,7 @@ describe('resolveCredentialDestination', () => {
     expect(result).toBe('custom/.env');
   });
 
-  it('falls back to appsettings.json for a C# project in the default flow', async () => {
+  it('returns undefined (terminal) for a C# project in the default flow (no implicit write)', async () => {
     const dir = mkTempDir();
     dirs.push(dir);
     fs.writeFileSync(path.join(dir, 'MyApp.csproj'), '<Project />');
@@ -95,10 +95,10 @@ describe('resolveCredentialDestination', () => {
       json: false,
       cwd: dir,
     });
-    expect(result).toBe(path.join(dir, 'appsettings.json'));
+    expect(result).toBeUndefined();
   });
 
-  it('falls back to appsettings.json in the nested project dir', async () => {
+  it('returns undefined (terminal) for a nested C# project in the default flow (no implicit write)', async () => {
     const root = mkTempDir();
     dirs.push(root);
     const inner = path.join(root, 'MyApp');
@@ -110,7 +110,7 @@ describe('resolveCredentialDestination', () => {
       json: false,
       cwd: root,
     });
-    expect(result).toBe(path.join(inner, 'appsettings.json'));
+    expect(result).toBeUndefined();
   });
 
   it('returns undefined for a C# project in JSON mode (no implicit write)', async () => {
