@@ -19,6 +19,7 @@ teams
 ├── login                          Log in to Microsoft 365
 ├── logout                         Log out of Microsoft 365
 ├── status                         Show current CLI status
+├── feedback                       Open the CLI feedback issue form on GitHub
 ├── app                            Manage Teams apps (interactive menu)
 │   ├── list                       List your Teams apps
 │   ├── create                     Create a new Teams app with bot
@@ -42,6 +43,13 @@ teams
 │   └── auth
 │       └── secret
 │           └── create [appId]     Generate client secret
+├── agent                          Manage Microsoft Agent 365 agents
+│   ├── blueprint
+│   │   ├── create [name]          Create an Agent 365 agent blueprint
+│   │   ├── update                 Update the agent blueprint's messaging endpoint
+│   │   └── delete                 Delete an agent blueprint
+│   └── user
+│       └── create [blueprintId]   Create an Agent 365 agentic user (and its identity + blueprint if needed)
 ├── project                        Create and configure Teams app projects
 │   └── new                        Create a new Teams app project
 │       ├── typescript <name>      Create a new TypeScript Teams app
@@ -71,3 +79,17 @@ Most commands work in two modes:
 - **Scripted** — pass `[appId]` and all required flags directly for CI/CD or automation. Use `--json` where available for structured output.
 
 Set `TEAMS_NO_INTERACTIVE=1` to disable interactive prompts entirely.
+
+## Messaging Mode Commands
+
+Socket mode receives bot messages without a public HTTP endpoint or tunnel. HTTP mode uses a public HTTPS endpoint and is recommended for production. Both modes are supported for Teams-managed and Azure-managed bot registrations, subject to the [current socket-mode limitations](app/create#messaging-mode).
+
+| Task | Command |
+|------|---------|
+| Create a socket-mode bot | `teams app create --name "My Bot" --messaging-mode socket --env .env` |
+| Enable socket mode | `teams app update <appId> --messaging-mode socket` |
+| Switch to HTTP and set an endpoint | `teams app update <appId> --messaging-mode http --endpoint https://mybot.azurewebsites.net/api/messages` |
+| Inspect the configured mode | `teams app get <appId> --json` |
+| Check bot configuration | `teams app doctor <appId>` |
+
+Restart your Teams SDK application after changing modes; changing `--endpoint` alone does not switch modes.
