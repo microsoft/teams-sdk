@@ -93,6 +93,58 @@ export interface BotRegistration {
   name: string;
 }
 
+export interface RegisterBotOptions {
+  botId: string;
+  name: string;
+  endpoint: string;
+  description?: string;
+  callingEndpoint?: string;
+  configuredChannels?: string[];
+}
+
+const botRegistrationsUrl = `${TDP_V2_BASE_URL}/v1.0/botregistrations`;
+
+async function ensureBotResponse(response: Response, action: string): Promise<void> {
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new CliError('API_ERROR', `Failed to ${action}: ${response.status}${detail ? ` ${detail}` : ''}`,
+      undefined, response.status);
+  }
+}
+
+async function readBotJson(response: Response, action: string): Promise<unknown> {
+  await ensureBotResponse(response, action);
+  try {
+    return await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new CliError('API_ERROR', `Invalid JSON response after attempting to ${action}.`,
+      undefined, response.status);
+  }
+}
+
+function isBotDetails(body: unknown): body is BotDetails {
+  return body !== null && typeof body === 'object'
+    && 'botId' in body && typeof body.botId === 'string' && body.botId.trim().length > 0
+    && 'name' in body && typeof body.name === 'string'
+    && 'messagingEndpoint' in body && typeof body.messagingEndpoint === 'string'
+    && 'callingEndpoint' in body && (body.callingEndpoint === null || typeof body.callingEndpoint === 'string')
+    && 'description' in body && typeof body.description === 'string'
+    && 'configuredChannels' in body && Array.isArray(body.configuredChannels)
+    && body.configuredChannels.every((channel: unknown) => typeof channel === 'string')
+    && (!('isSingleTenant' in body) || typeof body.isSingleTenant === 'boolean')
+    && (!('iconUrl' in body) || typeof body.iconUrl === 'string');
+}
+
+async function readBotDetails(response: Response, botId: string, action: string): Promise<BotDetails> {
+  const body = await readBotJson(response, action);
+  if (!isBotDetails(body) || body.botId.toLowerCase() !== botId.toLowerCase()) {
+    throw new CliError('API_ERROR', `Invalid bot registration response after attempting to ${action}.`,
+      undefined, response.status);
+  }
+  return body;
+}
+
 export async function importAppPackage(token: string, zipBuffer: Buffer): Promise<ImportedApp> {
   const form = new FormData();
   form.append('AppPackageZip', new Blob([new Uint8Array(zipBuffer)], { type: 'application/zip' }), 'app.zip');
@@ -123,16 +175,9 @@ export async function importAppPackage(token: string, zipBuffer: Buffer): Promis
 
 export async function registerBot(
   token: string,
-  options: {
-    botId: string;
-    name: string;
-    endpoint: string;
-    description?: string;
-    callingEndpoint?: string;
-    configuredChannels?: string[];
-  }
+  options: RegisterBotOptions
 ): Promise<BotRegistration> {
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework`, {
+  const response = await apiFetch(botRegistrationsUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -149,14 +194,9 @@ export async function registerBot(
     }),
   });
 
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to register bot: ${response.status} ${error}`);
-  }
-
-  // A newly registered bot changes its read outcome (e.g. a prior 404/azure).
+  const registered = await readBotDetails(response, options.botId, 'register bot');
   invalidateBot(options.botId);
-  return response.json();
+  return registered;
 }
 
 export interface BotDetails {
@@ -171,7 +211,7 @@ export interface BotDetails {
 }
 
 /**
- * Read `GET /botframework/{botId}` once and classify the outcome:
+ * Read `GET /v1.0/botregistrations/{botId}` once and classify the outcome:
  * 200 → Teams-managed (with full details), 404 → Azure. The result is cached so
  * that `fetchBot` and `getBotLocation` share a single network round-trip.
  *
@@ -182,45 +222,38 @@ export async function readBotResource(token: string, botId: string): Promise<Bot
   const cached = getCachedBot(botId);
   if (cached) return cached;
 
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework/${botId}`, {
+  const response = await apiFetch(`${botRegistrationsUrl}/${encodeURIComponent(botId)}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  if (response.ok) {
-    const bot = (await response.json()) as BotDetails;
-    const resource: BotResource = { status: 'tm', bot };
-    setCachedBot(botId, resource);
-    return resource;
-  }
   if (response.status === 404) {
     const resource: BotResource = { status: 'azure' };
     setCachedBot(botId, resource);
     return resource;
   }
 
-  throw new Error(`Failed to read bot registration: ${response.status} ${response.statusText}`);
+  const bot = await readBotDetails(response, botId, 'read bot registration');
+  const resource: BotResource = { status: 'tm', bot };
+  setCachedBot(botId, resource);
+  return resource;
 }
 
 export async function fetchBot(token: string, botId: string): Promise<BotDetails> {
   const resource = await readBotResource(token, botId);
   if (resource.status === 'azure') {
     // No Teams-managed registration exists for this bot (it lives in Azure).
-    throw new Error(`Failed to fetch bot: 404 Not Found`);
+    throw new CliError('NOT_FOUND_BOT', 'Failed to fetch bot: 404 Not Found', undefined, 404);
   }
   return resource.bot;
 }
 
 export async function deleteBot(token: string, botId: string): Promise<void> {
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework/${botId}`, {
+  const response = await apiFetch(`${botRegistrationsUrl}/${encodeURIComponent(botId)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  if (!response.ok && response.status !== 204) {
-    const error = await response.text();
-    throw new Error(`Failed to delete bot: ${response.status} ${error}`);
-  }
-
+  await ensureBotResponse(response, 'delete bot');
   invalidateBot(botId);
 }
 
@@ -233,14 +266,19 @@ export async function fetchMeetingSubscription(
   token: string,
   botId: string
 ): Promise<MeetingSubscription | null> {
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework/${botId}/meetings/subscription`, {
+  const response = await apiFetch(`${botRegistrationsUrl}/${encodeURIComponent(botId)}/meetings/subscription`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 
   if (response.status === 404) return null;
-  if (!response.ok) return null;
-
-  return response.json();
+  const body = await readBotJson(response, 'fetch meeting subscription');
+  if (!body || typeof body !== 'object'
+    || !('id' in body) || typeof body.id !== 'string'
+    || !('eventTypes' in body) || !Array.isArray(body.eventTypes)
+    || !body.eventTypes.every((eventType: unknown) => typeof eventType === 'string')) {
+    throw new CliError('API_ERROR', 'Invalid meeting subscription response.', undefined, response.status);
+  }
+  return { id: body.id, eventTypes: body.eventTypes };
 }
 
 export async function setMeetingSubscription(
@@ -248,7 +286,7 @@ export async function setMeetingSubscription(
   botId: string,
   eventTypes: string[]
 ): Promise<void> {
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework/${botId}/meetings/subscription`, {
+  const response = await apiFetch(`${botRegistrationsUrl}/${encodeURIComponent(botId)}/meetings/subscription`, {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -257,15 +295,12 @@ export async function setMeetingSubscription(
     body: JSON.stringify(eventTypes),
   });
 
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to set meeting subscription: ${response.status} ${error}`);
-  }
+  await ensureBotResponse(response, 'set meeting subscription');
 }
 
 export async function updateBot(token: string, bot: BotDetails): Promise<void> {
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework/${bot.botId}`, {
-    method: 'POST',
+  const response = await apiFetch(`${botRegistrationsUrl}/${encodeURIComponent(bot.botId)}`, {
+    method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
@@ -273,11 +308,6 @@ export async function updateBot(token: string, bot: BotDetails): Promise<void> {
     body: JSON.stringify(bot),
   });
 
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to update bot: ${response.status} ${error}`);
-  }
-
-  // We just wrote this exact object server-side, so refresh the cache with it.
-  setCachedBot(bot.botId, { status: 'tm', bot });
+  const saved = await readBotDetails(response, bot.botId, 'update bot');
+  setCachedBot(bot.botId, { status: 'tm', bot: saved });
 }

@@ -2,7 +2,7 @@ import type { BotDetails } from './tdp.js';
 import { createResourceCache } from '../utils/resource-cache.js';
 
 /**
- * Cached outcome of `GET /botframework/{botId}`.
+ * Cached outcome of `GET /v1.0/botregistrations/{botId}`.
  *
  * A 200 means the bot is Teams-managed and we have its full details; a 404 means
  * the bot lives in Azure. Both `fetchBot` and `getBotLocation` hit the same URL,
