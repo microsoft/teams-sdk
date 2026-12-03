@@ -80,6 +80,7 @@ const config: Config = {
     scripts: [path.join(baseUrl, '/scripts/clarity.js')],
 
     plugins: [
+        './plugins/documentation-redirects/index.ts',
         [
             '@docusaurus/plugin-content-docs',
             {

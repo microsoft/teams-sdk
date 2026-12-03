@@ -20,6 +20,7 @@
     "sync:blog": "tsx scripts/sync-devblogs.ts",
     "sync:blog:dry": "tsx scripts/sync-devblogs.ts --dry-run",
     "test:blog": "tsx --test scripts/sync-devblogs.test.ts",
+    "test:redirects": "tsx --test plugins/documentation-redirects/*.test.ts",
     "scaffold": "node src/scripts/scaffold.js"
   },
   "dependencies": {

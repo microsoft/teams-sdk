@@ -49,6 +49,10 @@ jobs:
         if: steps.changes.outputs.docs == 'true'
         run: npm -w teams-md run test:blog
 
+      - name: Test documentation redirects
+        if: steps.changes.outputs.docs == 'true'
+        run: npm -w teams-md run test:redirects
+
       - name: Generate CLI command docs
         if: steps.changes.outputs.docs == 'true'
         working-directory: packages/cli
