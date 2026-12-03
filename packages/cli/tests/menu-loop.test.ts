@@ -75,13 +75,6 @@ describe('manifest menu loop', () => {
       }),
     }));
 
-    vi.mock('../src/apps/index.js', () => ({
-      fetchApp: vi.fn().mockResolvedValue({
-        appId: 'test-app-id',
-        appName: 'Test App',
-      }),
-    }));
-
     vi.mock('../src/commands/app/manifest/actions.js', () => ({
       downloadManifest: vi.fn().mockResolvedValue(undefined),
       uploadManifestFromFile: vi.fn().mockResolvedValue(undefined),

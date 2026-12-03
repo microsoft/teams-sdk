@@ -1,8 +1,8 @@
 import { search } from '@inquirer/prompts';
 import pc from 'picocolors';
-import { createSpinner } from 'nanospinner';
+import { createSilentSpinner } from './spinner.js';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../auth/index.js';
-import { fetchApps } from '../apps/index.js';
+import { fetchOrbitApps, toAppSummary } from '../apps/orbit-api.js';
 import type { AppSummary } from '../apps/types.js';
 import { isInteractive } from './interactive.js';
 import { CliError } from './errors.js';
@@ -37,13 +37,14 @@ export async function pickApp(): Promise<PickAppResult> {
     throw new CliError('AUTH_TOKEN_FAILED', 'Failed to get token.', 'Try `teams login` again.');
   }
 
-  const spinner = createSpinner('Fetching apps...').start();
+  const spinner = createSilentSpinner('Fetching apps...').start();
   let apps: AppSummary[];
   try {
-    apps = await fetchApps(token);
+    apps = (await fetchOrbitApps(token)).apps.map(toAppSummary);
     spinner.stop();
   } catch (error) {
     spinner.error({ text: 'Failed to fetch apps' });
+    if (error instanceof CliError) throw error;
     throw new CliError(
       'API_ERROR',
       error instanceof Error ? error.message : 'Failed to fetch apps'

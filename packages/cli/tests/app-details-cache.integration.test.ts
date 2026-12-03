@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, vi, afterEach } from 'vitest';
 import { getTokenSilent, teamsDevPortalScopes } from '../src/auth/index.js';
-import { fetchApps, fetchAppDetailsV2 } from '../src/apps/api.js';
+import { fetchOrbitApps, fetchOrbitApp } from '../src/apps/orbit-api.js';
+import { fetchAppDetail } from '../src/apps/home.js';
 import { invalidateAppDetails } from '../src/apps/app-details-cache.js';
 
 /**
@@ -8,7 +9,7 @@ import { invalidateAppDetails } from '../src/apps/app-details-cache.js';
  *
  * Opt-in only: set RUN_INTEGRATION=1 and be logged into a Teams test account
  * (`teams login`). Optionally pin INTEGRATION_APP_ID to a specific app; otherwise
- * the first app returned by `fetchApps` is used. The test is read-only.
+ * the first app returned by `fetchOrbitApps` is used. The test is read-only.
  */
 const RUN = process.env.RUN_INTEGRATION === '1';
 const describeIntegration = RUN ? describe : describe.skip;
@@ -21,12 +22,12 @@ describeIntegration('app-details cache — live timing (RUN_INTEGRATION=1)', () 
 
   beforeAll(async () => {
     token = await getTokenSilent(teamsDevPortalScopes);
-    if (!token) return;
+    if (!token) throw new Error('Sign in before running integration tests.');
 
     appId = process.env.INTEGRATION_APP_ID ?? null;
     if (!appId) {
-      const apps = await fetchApps(token);
-      appId = apps[0]?.teamsAppId ?? null;
+      const { apps } = await fetchOrbitApps(token);
+      appId = apps[0]?.appId ?? null;
     }
   }, 60000);
 
@@ -38,8 +39,7 @@ describeIntegration('app-details cache — live timing (RUN_INTEGRATION=1)', () 
     'serves repeat reads from cache with a single network round-trip',
     async () => {
       if (!token || !appId) {
-        console.warn('[integration] skipped: no token or no app available');
-        return;
+        throw new Error('A signed-in account and accessible app are required.');
       }
 
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
@@ -49,20 +49,22 @@ describeIntegration('app-details cache — live timing (RUN_INTEGRATION=1)', () 
       fetchSpy.mockClear();
       const cachedStart = performance.now();
       for (let i = 0; i < ITERATIONS; i++) {
-        await fetchAppDetailsV2(token, appId);
+        await fetchAppDetail({ teamsAppId: appId }, token, true);
       }
       const cachedMs = performance.now() - cachedStart;
-      const cachedNetworkCalls = fetchSpy.mock.calls.length;
+      const profileCalls = () => fetchSpy.mock.calls.filter(([url]) =>
+        String(url).endsWith(`/v1.0/apps/${appId}`)).length;
+      const cachedNetworkCalls = profileCalls();
 
       // --- Forced run: every call goes to the network. ---
       invalidateAppDetails();
       fetchSpy.mockClear();
       const forcedStart = performance.now();
       for (let i = 0; i < ITERATIONS; i++) {
-        await fetchAppDetailsV2(token, appId, { force: true });
+        await fetchOrbitApp(token, appId);
       }
       const forcedMs = performance.now() - forcedStart;
-      const forcedNetworkCalls = fetchSpy.mock.calls.length;
+      const forcedNetworkCalls = profileCalls();
 
       console.log(
         `[integration] app ${appId} over ${ITERATIONS} reads\n` +

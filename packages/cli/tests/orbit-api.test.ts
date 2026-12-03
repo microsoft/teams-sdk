@@ -195,6 +195,7 @@ describe('Orbit API foundation', () => {
       { items: [{ appId: '', appExternalId: 'manifest-id' }] },
       { items: [{ appId: 'resource-id', appExternalId: ' ' }] },
       { items: [{ appId: 'resource-id', appExternalId: 'manifest-id', appName: 123 }] },
+      { items: [{ appId: 'resource-id', appExternalId: 'manifest-id', colorIconPath: false }] },
     ])('rejects malformed list responses rather than skipping entries: %j', async body => {
       fetchMock.mockResolvedValue(Response.json(body));
 

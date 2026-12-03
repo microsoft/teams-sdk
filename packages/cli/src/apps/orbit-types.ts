@@ -113,6 +113,7 @@ export interface OrbitAppSummary extends OrbitJsonObject {
   appName?: string | null;
   appVersion?: string | null;
   updatedAt?: string | null;
+  colorIconPath?: string | null;
 }
 
 export interface OrbitAppListPage extends OrbitJsonObject {

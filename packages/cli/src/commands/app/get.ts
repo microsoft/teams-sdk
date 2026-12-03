@@ -2,7 +2,6 @@ import { Command } from 'commander';
 import pc from 'picocolors';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../../auth/index.js';
 import {
-  fetchApp,
   fetchAppDetail,
   showAppDetail,
   installLink,
@@ -13,6 +12,7 @@ import { pickApp } from '../../utils/app-picker.js';
 import { CliError, wrapAction } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
 import { printLinkBanner } from '../../utils/browser.js';
+import { fetchOrbitApp, toAppDetails } from '../../apps/orbit-api.js';
 
 interface AppGetOutput {
   appId: string;
@@ -47,8 +47,7 @@ export const appGetCommand = new Command('get')
           try {
             const picked = await pickApp();
             const pickedAccount = await getAccount();
-            const app = await fetchApp(picked.token, picked.app.teamsAppId);
-            const { appDetails, endpoint, socketMode } = await fetchAppDetail(app, picked.token);
+            const { appDetails, endpoint, socketMode } = await fetchAppDetail(picked.app, picked.token);
             const tenantId = pickedAccount?.tenantId ?? '';
             await showAppDetail({
               appDetails,
@@ -77,7 +76,7 @@ export const appGetCommand = new Command('get')
         throw new CliError('AUTH_TOKEN_FAILED', 'Failed to get token.', 'Try `teams login` again.');
       }
 
-      const app = await fetchApp(token, appIdArg);
+      const app = { teamsAppId: appIdArg };
       const tenantId = account.tenantId;
 
       if (options.json) {
@@ -111,9 +110,10 @@ export const appGetCommand = new Command('get')
       }
 
       if (options.web) {
+        const details = toAppDetails((await fetchOrbitApp(token, appIdArg)).app);
         const install = installLink(app.teamsAppId, tenantId);
         const portal = portalLink(app.teamsAppId);
-        logger.info(`${pc.dim('App:')} ${app.appName || app.appId}`);
+        logger.info(`${pc.dim('App:')} ${details.shortName || details.appId}`);
         logger.info('');
         printLinkBanner('Install in Teams', install);
         printLinkBanner('Developer Portal', portal);

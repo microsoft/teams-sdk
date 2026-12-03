@@ -3,7 +3,8 @@ import { search } from '@inquirer/prompts';
 import { createSilentSpinner } from '../../utils/spinner.js';
 import pc from 'picocolors';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../../auth/index.js';
-import { fetchApps, fetchApp } from '../../apps/index.js';
+import { fetchOrbitApps, toAppSummary } from '../../apps/orbit-api.js';
+import type { AppSummary } from '../../apps/types.js';
 import { showAppActions } from './actions.js';
 import { outputJson } from '../../utils/json-output.js';
 import { isInteractive } from '../../utils/interactive.js';
@@ -23,12 +24,13 @@ export async function runAppList(options?: { json?: boolean }): Promise<void> {
 
   const silent = !!options?.json;
   const spinner = createSilentSpinner('Fetching apps...', silent).start();
-  let apps;
+  let apps: AppSummary[];
   try {
-    apps = await fetchApps(token);
+    apps = (await fetchOrbitApps(token)).apps.map(toAppSummary);
     spinner.stop();
   } catch (error) {
     spinner.error({ text: 'Failed to fetch apps' });
+    if (error instanceof CliError) throw error;
     throw new CliError(
       'API_ERROR',
       error instanceof Error ? error.message : 'Failed to fetch apps'
@@ -70,8 +72,7 @@ export async function runAppList(options?: { json?: boolean }): Promise<void> {
         },
       });
 
-      const app = await fetchApp(token, selected.teamsAppId);
-      await showAppActions(app, token);
+      await showAppActions(selected, token);
     } catch (error) {
       // User cancelled prompt (Escape/Ctrl+C), exit gracefully
       if (error instanceof Error && error.name === 'ExitPromptError') {

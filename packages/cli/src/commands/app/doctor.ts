@@ -2,7 +2,6 @@ import { Command } from 'commander';
 import pc from 'picocolors';
 import { getAccount, getTokenSilent, teamsDevPortalScopes, graphScopes } from '../../auth/index.js';
 import {
-  fetchAppDetailsV2,
   getAadAppByClientId,
   getAadAppFull,
   fetchBot,
@@ -21,6 +20,7 @@ import { outputJson } from '../../utils/json-output.js';
 import { pickApp } from '../../utils/app-picker.js';
 import { logger } from '../../utils/logger.js';
 import { createSilentSpinner } from '../../utils/spinner.js';
+import { fetchOrbitApp, toAppDetails } from '../../apps/orbit-api.js';
 
 type CheckStatus = 'pass' | 'fail' | 'warn' | 'info';
 
@@ -730,9 +730,10 @@ async function runDoctor(appIdArg: string | undefined, json?: boolean): Promise<
 
   let details: AppDetails;
   try {
-    details = await fetchAppDetailsV2(tdpToken, appId);
+    details = toAppDetails((await fetchOrbitApp(tdpToken, appId)).app);
   } catch (e) {
     spinner.error({ text: 'Failed to fetch app details' });
+    if (e instanceof CliError) throw e;
     throw new CliError(
       'NOT_FOUND_APP',
       e instanceof Error ? e.message : 'Failed to fetch app details.'

@@ -102,7 +102,7 @@ function isAppSummary(value: OrbitJsonValue): boolean {
   return isObject(value)
     && typeof value.appId === 'string' && value.appId.trim().length > 0
     && typeof value.appExternalId === 'string' && value.appExternalId.trim().length > 0
-    && hasNullableFields(value, ['appName', 'appVersion', 'updatedAt'], isString);
+    && hasNullableFields(value, ['appName', 'appVersion', 'updatedAt', 'colorIconPath'], isString);
 }
 
 function isAppListPage(value: unknown): value is OrbitAppListPage {
@@ -405,6 +405,7 @@ export function toAppSummary(app: OrbitAppSummary): AppSummary {
     appName: app.appName ?? null,
     version: app.appVersion ?? null,
     updatedAt: app.updatedAt ?? null,
+    ...(app.colorIconPath != null ? { colorIcon: app.colorIconPath } : {}),
   };
 }
 

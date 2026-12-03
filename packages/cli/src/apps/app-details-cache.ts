@@ -2,8 +2,7 @@ import type { AppDetails } from './types.js';
 import { createResourceCache } from '../utils/resource-cache.js';
 
 /**
- * Process-scoped, in-memory cache for full app-detail reads
- * (`GET /appdefinitions/v2/{id}` via `fetchAppDetailsV2`).
+ * Process-scoped, in-memory cache for the displayed app details in fetchAppDetail.
  *
  * The CLI runs as a fresh process per invocation, so this cache lives only for
  * the lifetime of a single command — there is no cross-process staleness risk

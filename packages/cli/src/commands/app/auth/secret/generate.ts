@@ -1,4 +1,5 @@
-import { createClientSecret, fetchApp, getAadAppByClientId } from '../../../../apps/index.js';
+import { createClientSecret, getAadAppByClientId } from '../../../../apps/index.js';
+import { fetchOrbitApp } from '../../../../apps/orbit-api.js';
 import { confirmAction } from '../../../../utils/interactive.js';
 import { getAccount, getTokenSilent, graphScopes } from '../../../../auth/index.js';
 import { outputCredentials, writeCredentials } from '../../../../utils/env.js';
@@ -70,7 +71,8 @@ export async function generateSecret(opts: GenerateSecretOptions): Promise<void>
   spinner.success({ text: 'Graph token acquired' });
 
   spinner = createSilentSpinner('Fetching app details...', silent).start();
-  const app = await fetchApp(opts.tdpToken, opts.appId);
+  const { app: profile } = await fetchOrbitApp(opts.tdpToken, opts.appId);
+  const app = profile.appProfile.appDetails.applicationManifest;
 
   if (!app.bots || app.bots.length === 0) {
     spinner.error({ text: 'This app has no bots' });

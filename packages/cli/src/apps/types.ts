@@ -36,6 +36,7 @@ export interface AppSummary {
   version: string | null;
   updatedAt: string | null;
   teamsAppId: string;
+  colorIcon?: string;
   bots?: AppBot[];
 }
 

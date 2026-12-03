@@ -11,8 +11,6 @@ const mocks = vi.hoisted(() => ({
   info: vi.fn(),
   select: vi.fn(),
   input: vi.fn(),
-  fetchApp: vi.fn(),
-  fetchAppDetailsV2: vi.fn(),
 }));
 vi.mock('../src/utils/icon.js', () => ({
   readAndValidateIcon: () => ({ buffer: Buffer.from('image-bytes') }),
@@ -38,10 +36,6 @@ vi.mock('nanospinner', () => ({
   createSpinner: () => ({
     start() { return this; }, stop: vi.fn(), success: vi.fn(), error: vi.fn(),
   }),
-}));
-vi.mock('../src/apps/api.js', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/apps/api.js')>(),
-  fetchApp: mocks.fetchApp, fetchAppDetailsV2: mocks.fetchAppDetailsV2,
 }));
 
 function profile(): OrbitAppResponse {
@@ -140,7 +134,6 @@ describe('app definition workflows', () => {
       updated: { shortName: 'New name', scopes: ['team'], webApplicationInfoResource: 'api://new', version: '1.0.1' },
       needsReinstall: true,
     });
-    expect(mocks.fetchApp).not.toHaveBeenCalled();
     expect(mocks.info).not.toHaveBeenCalled();
   });
 
@@ -182,7 +175,6 @@ describe('app definition workflows', () => {
     expect(result.added).toEqual([permission]);
     expect(result.skipped).toEqual([permission]);
     expect(result.updateResult?.versionBumped).toBe(true);
-    expect(mocks.fetchAppDetailsV2).not.toHaveBeenCalled();
   });
 
   it('reads once and avoids PATCH when removing an absent permission', async () => {
@@ -197,8 +189,6 @@ describe('app definition workflows', () => {
     await expect(showUpdateMenu({ teamsAppId: 'resource-id' }, 'app-token'))
       .rejects.toMatchObject({ statusCode: 403 });
     expect(mocks.select).not.toHaveBeenCalled();
-    expect(mocks.fetchApp).not.toHaveBeenCalled();
-    expect(mocks.fetchAppDetailsV2).not.toHaveBeenCalled();
   });
 
   it('sets RSC permissions with a diff from the same protected read', async () => {
@@ -238,8 +228,6 @@ describe('app definition workflows', () => {
       updated: { shortName: 'New name', colorIcon: true, outlineIcon: true, version: '1.0.1' },
       needsReinstall: true,
     });
-    expect(mocks.fetchApp).not.toHaveBeenCalled();
-    expect(mocks.fetchAppDetailsV2).not.toHaveBeenCalled();
   });
 
   it('bumps an icon-only update even if the returned manifest is otherwise unchanged', async () => {

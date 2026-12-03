@@ -78,14 +78,11 @@ describe('app package transport', () => {
     try {
       const output = join(directory, 'download.zip');
       const bytes = packageBytes();
-      fetchMock
-        .mockResolvedValueOnce(Response.json({
-          teamsAppId: 'resource-id', appId: 'manifest-id', appName: 'Example',
-        }))
-        .mockResolvedValueOnce(new Response(new Uint8Array(bytes)));
+      fetchMock.mockResolvedValueOnce(new Response(new Uint8Array(bytes)));
       const { packageDownloadCommand } = await import('../src/commands/app/package/download.js');
       await packageDownloadCommand.parseAsync(['resource-id', '--output', output], { from: 'user' });
-      expect(fetchMock.mock.calls[1][0]).toBe(`${baseUrl}/resource-id/appPackage`);
+      expect(fetchMock.mock.calls[0][0]).toBe(`${baseUrl}/resource-id/appPackage`);
+      expect(fetchMock).toHaveBeenCalledOnce();
       expect(await readFile(output)).toEqual(bytes);
     } finally {
       await rm(directory, { recursive: true, force: true });

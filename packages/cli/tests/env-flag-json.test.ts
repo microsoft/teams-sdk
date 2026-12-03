@@ -20,9 +20,6 @@ vi.mock('../src/apps/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/apps/index.js')>();
   return {
     ...actual,
-    fetchApp: vi.fn().mockResolvedValue({
-      bots: [{ botId: 'fake-client-id' }],
-    }),
     getAadAppByClientId: vi.fn().mockResolvedValue({
       id: 'aad-object-id',
       appId: 'fake-client-id',
@@ -49,6 +46,14 @@ vi.mock('../src/auth/index.js', () => ({
   getTokenSilent: vi.fn().mockResolvedValue('fake-token'),
   graphScopes: ['https://graph.microsoft.com/.default'],
   teamsDevPortalScopes: ['https://dev.teams.microsoft.com/.default'],
+}));
+vi.mock('../src/apps/orbit-api.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/apps/orbit-api.js')>(),
+  fetchOrbitApp: vi.fn().mockResolvedValue({
+    app: { appId: 'test-app-id', appProfile: { appDetails: { applicationManifest: {
+      id: 'manifest-id', bots: [{ botId: 'fake-client-id' }],
+    } } } }, etag: '"read"',
+  }),
 }));
 
 vi.mock('../src/utils/spinner.js', () => ({

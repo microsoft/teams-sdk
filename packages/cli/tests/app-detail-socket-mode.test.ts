@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { invalidateAppDetails } from '../src/apps/app-details-cache.js';
 
-const mockFetchAppDetailsV2 = vi.fn();
+const mockFetchOrbitApp = vi.fn();
 const mockFetchBot = vi.fn();
 const mockGetConfig = vi.fn();
 
-vi.mock('../src/apps/api.js', () => ({
-  fetchApp: vi.fn(),
-  fetchAppDetailsV2: mockFetchAppDetailsV2,
+vi.mock('../src/apps/orbit-api.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/apps/orbit-api.js')>(),
+  fetchOrbitApp: mockFetchOrbitApp,
 }));
 vi.mock('../src/apps/tdp.js', () => ({ fetchBot: mockFetchBot }));
 vi.mock('../src/apps/bot-communication.js', () => ({
@@ -23,7 +24,12 @@ const summary = { teamsAppId: 'app-1' } as Parameters<typeof fetchAppDetail>[0];
 describe('fetchAppDetail socketMode', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockFetchAppDetailsV2.mockResolvedValue({ teamsAppId: 'app-1', bots: [{ botId: 'bot-1' }] });
+    invalidateAppDetails();
+    mockFetchOrbitApp.mockResolvedValue({
+      app: { appId: 'app-1', appProfile: { appDetails: { applicationManifest: {
+        id: 'manifest-id', bots: [{ botId: 'bot-1' }],
+      } } } }, etag: '"read"',
+    });
     mockFetchBot.mockResolvedValue({ messagingEndpoint: '' });
   });
 
@@ -49,7 +55,11 @@ describe('fetchAppDetail socketMode', () => {
   });
 
   it('skips the lookup when the app has no bot', async () => {
-    mockFetchAppDetailsV2.mockResolvedValue({ teamsAppId: 'app-1', bots: [] });
+    mockFetchOrbitApp.mockResolvedValue({
+      app: { appId: 'app-1', appProfile: { appDetails: { applicationManifest: {
+        id: 'manifest-id', bots: [],
+      } } } }, etag: '"read"',
+    });
 
     expect((await fetchAppDetail(summary, 'token', true)).socketMode).toBeNull();
     expect(mockGetConfig).not.toHaveBeenCalled();
