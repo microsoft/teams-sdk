@@ -80,4 +80,4 @@ For language-specific bugs or issues, please use the Issues tab in the respectiv
 
 ## Documentation
 
-For comprehensive documentation, API references, and examples, visit our [documentation site](https://microsoft.github.io/teams-sdk/).
+For comprehensive documentation, API references, and examples, visit the [Teams platform documentation on Microsoft Learn](https://learn.microsoft.com/microsoftteams/platform).
