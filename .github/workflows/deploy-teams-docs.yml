@@ -40,10 +40,6 @@ jobs:
           NODE_ENV: production
         run: npm run generate:docs
 
-      - name: Generate llms.txt files
-        working-directory: teams.md
-        run: npm run generate:llms
-
       - name: Build static site
         working-directory: teams.md
         env:
