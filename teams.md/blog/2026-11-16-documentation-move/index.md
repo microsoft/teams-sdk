@@ -1,15 +1,19 @@
 ---
 slug: documentation-move
 title: "Teams SDK documentation moving to Microsoft Learn"
-date: 2026-11-18
+date: 2026-12-04
 authors:
   - name: Nick Walker
     title: Microsoft
     url: https://github.com/nickwalkmsft
     image_url: https://github.com/nickwalkmsft.png
 tags: [teams-sdk, documentation]
-description: Teams SDK documentation will move to Microsoft Learn in the coming weeks. URLs will be redirected.
+description: Teams SDK documentation will be fully moved to Microsoft Learn on December 8. Documentation URLs on microsoft.github.io/teams-sdk will be redirected there.
 ---
+
+:::info[Update - December 3]
+Teams SDK documentation has now been integrated with the [Teams platform documentation on Microsoft Learn](https://learn.microsoft.com/microsoftteams/platform/) and will be retired from https://microsoft.github.io/teams-sdk on **December 8**. All existing documentation URLs will be redirected to Learn.
+:::
 
 In the coming weeks, the Teams SDK documentation hosted on this site will be moved to [Microsoft Learn](https://learn.microsoft.com) and consolidated with the [Teams platform developer documentation](https://learn.microsoft.com/microsoftteams/platform/).
 
