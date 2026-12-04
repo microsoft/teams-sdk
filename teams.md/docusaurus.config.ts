@@ -249,7 +249,7 @@ const config: Config = {
         },
         announcementBar: {
             id: 'documentation-move',
-            content: `Teams SDK documentation is moving to Microsoft Learn soon. <a href="${baseUrl}blog/documentation-move">Read about the upcoming change</a>.`,
+            content: `Teams SDK documentation has moved to Microsoft Learn! <a href="${baseUrl}blog/documentation-move">Learn more here</a>.`,
             isCloseable: true,
             backgroundColor: '#515cc6',
             textColor: '#fff'
