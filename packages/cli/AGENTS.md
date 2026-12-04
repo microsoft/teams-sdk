@@ -128,10 +128,10 @@ Before creating a PR:
 
 ## AAD App Creation — Use TDP, Not Graph API
 
-Create AAD apps via TDP's `/aadapp/v2` endpoint (`createAadAppViaTdp` in `src/apps/tdp.ts`), NOT via Graph API directly. TDP's backend creates the service principal server-side, which is required for single-tenant bot registration.
+Create AAD apps via TDP's `/v1.0/aadapplications` endpoint (`createAadAppViaTdp` in `src/apps/tdp.ts`), NOT via Graph API directly. Service Tree-attributed creation uses `/v1.0/aadapplications/microsoftTenantBots`, requires an explicit `myOrg` audience, and is restricted to the Microsoft corporate tenant. TDP handles service-principal creation server-side.
 
 - `isSingleTenant`: Always `true` on bot registration (SFI requirement)
-- TDP returns a different `id` than Graph's object ID — use `getAadAppByClientId` to look up the Graph object ID before calling `addPassword`
+- Use `getAadAppByClientId` to resolve the Graph object ID before calling `addPassword`; do not substitute the client ID for the object ID.
 - Graph replication lag may require retries after TDP creates the app
 
 ## Tenant Cross-Validation

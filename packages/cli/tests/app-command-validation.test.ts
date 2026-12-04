@@ -296,6 +296,31 @@ describe('shared command validation', () => {
     );
   });
 
+  it.each([{ audience: undefined }, { audience: 'multipleOrgs' }])(
+    'requires an explicit myOrg audience for Service Tree creation before Azure side effects: $audience',
+    async ({ audience }) => {
+      const { runAppCreate } = await import('../src/commands/app/create.js');
+      const { runAz } = await import('../src/utils/az.js');
+      await expect(runAppCreate({
+        name: 'Service Tree Bot',
+        serviceManagementReference: '12345678-1234-1234-1234-123456789abc',
+        signInAudience: audience,
+        azure: true,
+        resourceGroup: 'test-rg',
+        createResourceGroup: true,
+        secret: false,
+        json: true,
+      })).rejects.toMatchObject({
+        code: 'VALIDATION_CONFLICT',
+        message: '--service-management-reference requires --sign-in-audience myOrg.',
+      });
+      expect(mockGetAccount).not.toHaveBeenCalled();
+      expect(runAz).not.toHaveBeenCalled();
+      expect(mockCreateAadAppViaTdp).not.toHaveBeenCalled();
+      expect(mockCreateBot).not.toHaveBeenCalled();
+    }
+  );
+
   it('rejects invalid sign-in audience values before auth', async () => {
     const { appCreateCommand } = await import('../src/commands/app/create.js');
 

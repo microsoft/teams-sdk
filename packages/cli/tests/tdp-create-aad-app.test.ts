@@ -7,6 +7,8 @@ interface RecordedCall {
 }
 
 const calls: RecordedCall[] = [];
+const serviceTreeId = '12345678-1234-1234-1234-123456789abc';
+const createdApp = { id: 'obj-id', appId: 'client-id', displayName: 'My Bot' };
 
 vi.mock('../src/utils/http.js', () => ({
   apiFetch: vi.fn(async (url: string, init?: RequestInit) => {
@@ -16,7 +18,7 @@ vi.mock('../src/utils/http.js', () => ({
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
     });
     return new Response(
-      JSON.stringify({ id: 'obj-id', appId: 'client-id', displayName: 'My Bot' }),
+      JSON.stringify(createdApp),
       {
         status: 201,
       }
@@ -49,23 +51,35 @@ describe('createAadAppViaTdp', () => {
     ]);
   });
 
-  it('falls back to legacy aadapp/v2 when a serviceManagementReference is set', async () => {
-    await createAadAppViaTdp('t', 'My Bot', {
-      serviceManagementReference: 'smr-id',
-      signInAudience: 'AzureADMultipleOrgs',
+  it('creates a Service Tree-attributed app through the Microsoft-tenant route', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({
+      ...createdApp, signInAudience: 'AzureADMyOrg', serviceManagementReference: serviceTreeId,
+    }, { status: 201 }));
+    const app = await createAadAppViaTdp('t', 'My Bot', {
+      serviceManagementReference: serviceTreeId,
+      signInAudience: 'AzureADMyOrg',
     });
 
-    expect(calls).toEqual([
-      {
-        url: 'https://dev.teams.microsoft.com/api/aadapp/v2',
+    expect(app).toEqual(createdApp);
+    expect(apiFetch).toHaveBeenCalledExactlyOnceWith(
+      'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/aadapplications/microsoftTenantBots',
+      expect.objectContaining({
         method: 'POST',
-        body: {
+        headers: expect.objectContaining({ Authorization: 'Bearer t', 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
           displayName: 'My Bot',
-          signInAudience: 'AzureADMultipleOrgs',
-          serviceManagementReference: 'smr-id',
-        },
-      },
-    ]);
+          serviceManagementReference: serviceTreeId,
+        }),
+      })
+    );
+  });
+
+  it('rejects a conflicting Service Tree audience without sending a creation request', async () => {
+    await expect(createAadAppViaTdp('t', 'My Bot', {
+      serviceManagementReference: serviceTreeId,
+      signInAudience: 'AzureADMultipleOrgs',
+    })).rejects.toMatchObject({ name: 'CliError', code: 'VALIDATION_CONFLICT' });
+    expect(apiFetch).not.toHaveBeenCalled();
   });
 
   it('preserves the requested sign-in audience on v2', async () => {
@@ -89,5 +103,50 @@ describe('createAadAppViaTdp', () => {
       'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/aadapplications',
       expect.objectContaining({ method: 'POST' })
     );
+  });
+
+  it.each([400, 403, 404, 429, 500])(
+    'preserves a Microsoft-tenant creation HTTP %s failure without retrying or falling back', async status => {
+      vi.mocked(apiFetch).mockResolvedValueOnce(new Response('creation rejected', { status }));
+      await expect(createAadAppViaTdp('t', 'My Bot', {
+        serviceManagementReference: serviceTreeId, signInAudience: 'AzureADMyOrg',
+      })).rejects.toMatchObject({
+        name: 'CliError', code: 'API_ERROR', statusCode: status,
+        message: `Failed to create AAD app: ${status} creation rejected`,
+      });
+      expect(apiFetch).toHaveBeenCalledExactlyOnceWith(
+        'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/aadapplications/microsoftTenantBots',
+        expect.objectContaining({ method: 'POST' })
+      );
+    }
+  );
+
+  it.each([
+    null,
+    { ...createdApp, id: '' },
+    { ...createdApp, appId: null },
+    { ...createdApp, displayName: 42 },
+  ])('rejects invalid creation responses rather than continuing provisioning: %j', async body => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(Response.json(body, { status: 201 }));
+    await expect(createAadAppViaTdp('t', 'My Bot', {
+      serviceManagementReference: serviceTreeId, signInAudience: 'AzureADMyOrg',
+    })).rejects.toMatchObject({ name: 'CliError', code: 'API_ERROR', statusCode: 201 });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports malformed success JSON without retrying a possibly completed creation', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(new Response('{broken', { status: 201 }));
+    await expect(createAadAppViaTdp('t', 'My Bot', {
+      serviceManagementReference: serviceTreeId, signInAudience: 'AzureADMyOrg',
+    })).rejects.toMatchObject({ name: 'CliError', code: 'API_ERROR', statusCode: 201 });
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry or fall back after an ambiguous connection failure', async () => {
+    vi.mocked(apiFetch).mockRejectedValueOnce(new TypeError('connection closed'));
+    await expect(createAadAppViaTdp('t', 'My Bot', {
+      serviceManagementReference: serviceTreeId, signInAudience: 'AzureADMyOrg',
+    })).rejects.toThrow('connection closed');
+    expect(apiFetch).toHaveBeenCalledTimes(1);
   });
 });

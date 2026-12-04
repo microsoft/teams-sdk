@@ -63,7 +63,7 @@ teams app create --name "My Bot" --messaging-mode socket
 
 The CLI uses the production Teams Developer Portal to configure socket mode for both Teams-managed and Azure bots. Interactive creation offers a messaging-mode choice; scripted creation keeps HTTP mode unless socket mode is requested. `--messaging-mode socket` cannot be combined with `--endpoint`.
 
-New Entra apps are created through the TDP v2 API so the caller is an owner, as required by the bot communication API. Service-attributed apps still use the legacy creation endpoint; socket mode may fail if the caller is not an owner.
+Socket mode requires the caller to be an owner of the bot's Entra app.
 
 If the app is created but enabling socket mode fails, the CLI prints a retry hint. JSON output includes `socketMode: false` and `socketModeError` in that case.
 
@@ -126,11 +126,13 @@ Only `CLIENT_ID` and `TENANT_ID` are output. You can generate a secret later wit
 
 ### Service-Attributed Apps
 
-Some tenants require new Microsoft Entra app registrations to be attributed to a service. Use `--service-management-reference` with the ServiceTree service ID, and `--sign-in-audience myOrg` when tenant policy requires a single-tenant app:
+Service-attributed creation is restricted to Microsoft corporate-tenant accounts. Use `--service-management-reference` with a valid ServiceTree service ID and explicitly select `--sign-in-audience myOrg`:
 
 ```bash
 teams app create --name "My Bot" --service-management-reference <service-id> --sign-in-audience myOrg --no-secret
 ```
+
+For service-attributed creation, omitting `--sign-in-audience myOrg` or selecting `multipleOrgs` is rejected before resources are created. Without a service management reference, the default remains `multipleOrgs`.
 
 ### Output
 
