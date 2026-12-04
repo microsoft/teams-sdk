@@ -3,7 +3,7 @@ import { apiFetch } from '../utils/http.js';
 import { invalidateAppDetails } from './app-details-cache.js';
 import { getCachedBot, setCachedBot, invalidateBot, type BotResource } from './bot-cache.js';
 import { TDP_V2_BASE_URL } from '../utils/tdp-host.js';
-import { CliError } from '../utils/errors.js';
+import { CliError, formatHttpError } from '../utils/errors.js';
 
 export type SignInAudience = 'AzureADMyOrg' | 'AzureADMultipleOrgs';
 
@@ -89,8 +89,7 @@ const botRegistrationsUrl = `${TDP_V2_BASE_URL}/v1.0/botregistrations`;
 
 async function ensureTdpResponse(response: Response, action: string): Promise<void> {
   if (!response.ok) {
-    const detail = await response.text();
-    throw new CliError('API_ERROR', `Failed to ${action}: ${response.status}${detail ? ` ${detail}` : ''}`,
+    throw new CliError('API_ERROR', await formatHttpError(response, action),
       undefined, response.status);
   }
 }
@@ -138,8 +137,7 @@ export async function importAppPackage(token: string, zipBuffer: Buffer): Promis
     redirect: 'manual',
   });
   if (!response.ok) {
-    const detail = await response.text();
-    throw new CliError('API_ERROR', `Failed to import app package: ${response.status} ${detail}`, undefined, response.status);
+    throw new CliError('API_ERROR', await formatHttpError(response, 'import app package'), undefined, response.status);
   }
   let body: unknown;
   try {

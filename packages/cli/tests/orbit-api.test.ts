@@ -388,12 +388,14 @@ describe('Orbit API foundation', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it.each([401, 403, 404, 409, 412, 429, 500])('preserves HTTP %i and the Orbit error details', async (status) => {
-    respond({ errorCode: 'ServiceError', errorMessage: 'Specific service failure' }, status);
+  it.each([401, 403, 404, 409, 412, 429, 500])('labels the server payload and preserves HTTP %i', async (status) => {
+    const body = { errorCode: 'ServiceError', errorMessage: 'Specific service failure', requestId: 'request-id' };
+    const statusText = status === 404 ? 'Not Found' : '';
+    fetchMock.mockResolvedValue(Response.json(body, { status, statusText }));
 
     await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toMatchObject({
       name: 'CliError', code: 'API_ERROR', statusCode: status,
-      message: expect.stringContaining('Specific service failure'),
+      message: `Failed to fetch app: ${status}${statusText ? ` ${statusText}` : ''}. Server response: ${JSON.stringify(body)}`,
     });
     expect(fetchMock).toHaveBeenCalledOnce();
   });
@@ -404,11 +406,12 @@ describe('Orbit API foundation', () => {
     { body: { title: 'Forbidden', detail: 'Access denied.' }, text: 'Access denied.' },
     { body: 'Plain service error', text: 'Plain service error' },
     { body: { code: 16, message: 'Invalid Subscription' }, text: 'Invalid Subscription' },
-  ])('reports nonstandard error bodies without fabricating a profile: $text', async ({ body, text }) => {
+  ])('reports nonstandard error bodies without fabricating a profile: $text', async ({ body }) => {
     respond(body, 400);
 
     await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toMatchObject({
-      name: 'CliError', statusCode: 400, message: expect.stringContaining(text),
+      name: 'CliError', statusCode: 400,
+      message: `Failed to fetch app: 400. Server response: ${JSON.stringify(body)}`,
     });
   });
 
@@ -416,7 +419,8 @@ describe('Orbit API foundation', () => {
     fetchMock.mockResolvedValue(new Response('Gateway unavailable', { status: 502 }));
 
     await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toMatchObject({
-      name: 'CliError', statusCode: 502, message: expect.stringContaining('Gateway unavailable'),
+      name: 'CliError', statusCode: 502,
+      message: 'Failed to fetch app: 502. Server response: Gateway unavailable',
     });
   });
 
@@ -424,7 +428,8 @@ describe('Orbit API foundation', () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 503, statusText: 'Service Unavailable' }));
 
     await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toMatchObject({
-      name: 'CliError', statusCode: 503, message: expect.stringContaining('503 Service Unavailable'),
+      name: 'CliError', statusCode: 503,
+      message: 'Failed to fetch app: 503 Service Unavailable.',
     });
   });
 

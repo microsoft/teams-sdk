@@ -1,4 +1,5 @@
 import { apiFetch } from '../utils/http.js';
+import { CliError, formatHttpError } from '../utils/errors.js';
 
 const GRAPH_BASE_URL = 'https://graph.microsoft.com/v1.0';
 
@@ -28,8 +29,7 @@ export async function createAadApp(token: string, displayName: string): Promise<
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to create AAD app: ${response.status} ${error}`);
+    throw new CliError('UNKNOWN', await formatHttpError(response, 'create AAD app'), undefined, response.status);
   }
 
   return response.json();
@@ -43,8 +43,7 @@ export async function getAadAppByClientId(token: string, clientId: string): Prom
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up AAD app: ${response.status} ${error}`);
+    throw new CliError('UNKNOWN', await formatHttpError(response, 'look up AAD app'), undefined, response.status);
   }
 
   const data = (await response.json()) as { value: AadApp[] };
@@ -68,8 +67,7 @@ export async function getAadAppFull(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to get AAD app: ${response.status} ${error}`);
+    throw new CliError('UNKNOWN', await formatHttpError(response, 'get AAD app'), undefined, response.status);
   }
 
   return response.json();
@@ -93,8 +91,7 @@ export async function updateAadApp(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to update AAD app: ${response.status} ${error}`);
+    throw new CliError('UNKNOWN', await formatHttpError(response, 'update AAD app'), undefined, response.status);
   }
 }
 
@@ -123,8 +120,7 @@ export async function createClientSecret(
   );
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to create client secret: ${response.status} ${error}`);
+    throw new CliError('UNKNOWN', await formatHttpError(response, 'create client secret'), undefined, response.status);
   }
 
   return response.json();

@@ -97,7 +97,7 @@ describe('createAadAppViaTdp', () => {
     await expect(createAadAppViaTdp('t', 'My Bot', {
       serviceManagementReference: undefined,
       signInAudience: 'AzureADMultipleOrgs',
-    })).rejects.toThrow('Failed to create AAD app: 403 Forbidden');
+    })).rejects.toThrow('Failed to create AAD app: 403. Server response: Forbidden');
     expect(apiFetch).toHaveBeenCalledTimes(1);
     expect(apiFetch).toHaveBeenCalledWith(
       'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/aadapplications',
@@ -112,7 +112,7 @@ describe('createAadAppViaTdp', () => {
         serviceManagementReference: serviceTreeId, signInAudience: 'AzureADMyOrg',
       })).rejects.toMatchObject({
         name: 'CliError', code: 'API_ERROR', statusCode: status,
-        message: `Failed to create AAD app: ${status} creation rejected`,
+        message: `Failed to create AAD app: ${status}. Server response: creation rejected`,
       });
       expect(apiFetch).toHaveBeenCalledExactlyOnceWith(
         'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/aadapplications/microsoftTenantBots',

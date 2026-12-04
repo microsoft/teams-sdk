@@ -71,12 +71,12 @@ describe('bot communication configuration', () => {
       code: 'API_ERROR',
       statusCode: 403,
       message:
-        'Failed to read bot communication configuration: access denied (403). This feature is only available for new bots currently. ' +
+        'Failed to read bot communication configuration: 403. This feature is only available for new bots currently. ' +
         'Support for existing bots is coming soon.',
     });
   });
 
-  it('setSocketMode replaces the raw PUT 403 response with the existing-bot limitation', async () => {
+  it('setSocketMode labels the PUT 403 server response while retaining existing-bot guidance', async () => {
     responses = [
       { status: 200, body: stored },
       {
@@ -88,7 +88,8 @@ describe('bot communication configuration', () => {
       code: 'API_ERROR',
       statusCode: 403,
       message:
-        'Failed to update bot communication configuration: access denied (403). This feature is only available for new bots currently. ' +
+        'Failed to update bot communication configuration: 403. Server response: {"errorMessage":"User is not the owner of application","errorCode":"Forbidden"} ' +
+        'This feature is only available for new bots currently. ' +
         'Support for existing bots is coming soon.',
     });
     expect(calls.map((call) => call.method)).toEqual(['GET', 'PUT']);
@@ -100,7 +101,7 @@ describe('bot communication configuration', () => {
       code: 'API_ERROR',
       statusCode: 500,
       message:
-        'Failed to update bot communication configuration: 500 {"errorMessage":"Service unavailable"}',
+        'Failed to update bot communication configuration: 500. Server response: {"errorMessage":"Service unavailable"}',
     });
   });
 
@@ -109,6 +110,8 @@ describe('bot communication configuration', () => {
     await expect(getBotCommunicationConfiguration('t', CLIENT_ID)).rejects.toMatchObject({
       code: 'AUTH_TOKEN_FAILED',
       statusCode: 401,
+      message: 'Failed to read bot communication configuration: 401.',
+      suggestion: 'Run `teams login` and try again.',
     });
   });
 

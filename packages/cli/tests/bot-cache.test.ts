@@ -217,6 +217,18 @@ describe('bot registrations and read cache', () => {
     expect(getCount).toBe(1);
   });
 
+  it('labels failed subscription responses with their original payload', async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(Response.json(
+      { errorCode: 'Unavailable', errorMessage: 'Try later' },
+      { status: 503, statusText: 'Service Unavailable' }
+    ));
+    await expect(setMeetingSubscription('token', 'bot-1', ['ParticipantJoined'])).rejects.toMatchObject({
+      code: 'API_ERROR',
+      statusCode: 503,
+      message: 'Failed to set meeting subscription: 503 Service Unavailable. Server response: {"errorCode":"Unavailable","errorMessage":"Try later"}',
+    });
+  });
+
   it('encodes the bot ID as one URL segment', async () => {
     vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({ ...baseBot, botId: 'bot/id' }));
     await fetchBot('token', 'bot/id');

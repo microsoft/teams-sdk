@@ -2,7 +2,7 @@ import AdmZip from 'adm-zip';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { staticsDir } from '../project/paths.js';
-import { CliError } from '../utils/errors.js';
+import { CliError, formatHttpError } from '../utils/errors.js';
 import { apiFetch } from '../utils/http.js';
 import { TDP_V2_BASE_URL } from '../utils/tdp-host.js';
 import { bumpPatchVersion, stableStringify } from '../utils/version.js';
@@ -128,21 +128,6 @@ function decodeBody(text: string): unknown {
   }
 }
 
-function errorDetail(body: unknown, text: string): string {
-  if (typeof body === 'string') return body.trim();
-  if (!isObject(body)) return text.trim();
-  if (typeof body.errorMessage === 'string' && body.errorMessage.trim()) {
-    const code = typeof body.errorCode === 'string' ? `[${body.errorCode}] ` : '';
-    return `${code}${body.errorMessage}`;
-  }
-  // Keep validation fields alongside the summary rather than discarding model-state errors.
-  if (body.errors != null) return text.trim();
-  for (const field of ['detail', 'message', 'title']) {
-    if (typeof body[field] === 'string' && body[field].trim()) return body[field];
-  }
-  return text.trim();
-}
-
 async function readOrbitBody(
   response: Response,
   resource: 'app' | 'apps' | 'user settings' | 'app package' | 'icon',
@@ -151,11 +136,9 @@ async function readOrbitBody(
   const text = await response.text();
   const body = decodeBody(text);
   if (!response.ok) {
-    const detail = errorDetail(body, text);
-    const status = `${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
     throw new CliError(
       'API_ERROR',
-      `Failed to ${action} Orbit ${resource}: ${status}${detail ? `: ${detail}` : ''}`,
+      await formatHttpError(response, `${action} ${resource}`, text),
       action === 'update' && response.status === 412 ? 'Read the latest app definition and try again.' : undefined,
       response.status
     );

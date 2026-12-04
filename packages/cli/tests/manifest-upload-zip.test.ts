@@ -213,6 +213,7 @@ describe('app package transport', () => {
     fetchMock.mockResolvedValueOnce(Response.json({ errorMessage: 'Already exists' }, { status: 409 }));
     await expect(importAppPackage('token', packageBytes())).rejects.toMatchObject({
       code: 'API_ERROR', statusCode: 409,
+      message: 'Failed to import app package: 409. Server response: {"errorMessage":"Already exists"}',
     });
     expect(fetchMock).toHaveBeenCalledOnce();
   });
