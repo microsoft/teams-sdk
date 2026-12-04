@@ -1,10 +1,11 @@
 {
   "name": "teams-sdk",
-  "version": "1.3.0",
-  "description": "Create and manage Microsoft Teams bots using the Teams Developer CLI. Covers bot application development (scaffolding bot code), infrastructure setup (bot registration, credentials), SSO configuration, and troubleshooting.",
+  "version": "1.4.0",
+  "description": "Create and manage Microsoft Teams bots using the Teams Developer CLI. Covers bot application development (scaffolding bot code), infrastructure setup (bot registration, credentials), SSO configuration, and troubleshooting. Includes Microsoft Learn documentation search and retrieval.",
   "author": {
     "name": "Microsoft"
   },
   "homepage": "https://github.com/microsoft/teams-sdk",
-  "license": "MIT"
+  "license": "MIT",
+  "mcpServers": "./.mcp.json"
 }
