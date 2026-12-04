@@ -179,24 +179,8 @@ const config: Config = {
                     title: 'Docs',
                     items: [
                         {
-                            label: 'Getting Started',
-                            to: '/',
-                        },
-                        {
-                            label: 'TypeScript',
-                            to: '/typescript/getting-started',
-                        },
-                        {
-                            label: 'C#',
-                            to: '/csharp/getting-started',
-                        },
-                        {
-                            label: 'Python',
-                            to: '/python/getting-started',
-                        },
-                        {
-                            label: 'CLI',
-                            to: '/cli/',
+                            label: 'Teams Platform on Microsoft Learn',
+                            to: 'https://learn.microsoft.com/microsoftteams/platform',
                         },
                         {
                             label: 'Privacy policy',
