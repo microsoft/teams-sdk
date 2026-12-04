@@ -9,7 +9,7 @@ export default function DocumentationRedirect({ to }: { to: string }): ReactElem
     return (
         <>
             <Head>
-                <title>Documentation moved</title>>
+                <title>Documentation moved</title>
                 <meta httpEquiv="refresh" content={`0;url=${to}`} />
                 <link rel="canonical" href={to} />
             </Head>
