@@ -1,4 +1,5 @@
 ---
+title: "app auth secret create"
 unlisted: true
 ---
 

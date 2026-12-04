@@ -1,4 +1,5 @@
 ---
+title: "agent blueprint permissions list"
 unlisted: true
 ---
 

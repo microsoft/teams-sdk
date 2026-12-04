@@ -1,4 +1,5 @@
 ---
+title: "Teams Manifest"
 unlisted: true
 ---
 

@@ -1,4 +1,5 @@
 ---
+title: "Agent Skills"
 unlisted: true
 ---
 

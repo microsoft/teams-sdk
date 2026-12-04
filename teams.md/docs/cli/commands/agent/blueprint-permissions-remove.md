@@ -1,4 +1,5 @@
 ---
+title: "agent blueprint permissions remove"
 unlisted: true
 ---
 

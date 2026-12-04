@@ -1,4 +1,5 @@
 ---
+title: "🎮 Microsoft 365 Agents Playground"
 unlisted: true
 ---
 

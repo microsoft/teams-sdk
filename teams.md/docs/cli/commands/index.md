@@ -1,4 +1,5 @@
 ---
+title: "Command Reference"
 unlisted: true
 ---
 

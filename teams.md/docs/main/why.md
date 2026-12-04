@@ -1,6 +1,6 @@
 ---
 unlisted: true
-title: "Why an SDK?"
+title: "Why An SDK?"
 ---
 
 import DocumentationRedirect from '@site/src/components/DocumentationRedirect';

@@ -1,4 +1,5 @@
 ---
+title: "Quickstart: Register your app"
 unlisted: true
 ---
 

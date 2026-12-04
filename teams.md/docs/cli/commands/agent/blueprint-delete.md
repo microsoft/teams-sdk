@@ -1,4 +1,5 @@
 ---
+title: "agent blueprint delete"
 unlisted: true
 ---
 
