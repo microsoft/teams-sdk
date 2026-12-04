@@ -1,0 +1,93 @@
+# Teams SDK - Python Documentation
+
+> Microsoft Teams SDK - A comprehensive framework for building AI-powered Teams applications using Python. Using this SDK, you can easily build and integrate a variety of features in Microsoft Teams by building Agents or Tools. The documentation here helps by giving background information and code samples on how best to do this.
+
+IMPORTANT THINGS TO REMEMBER:
+- This SDK is NOT based off of BotFramework (which the _previous_ version of the Teams SDK was based on). This SDK is a completely new framework. Use this guide to find snippets to drive your decisions.
+- When scaffolding new applications, using the CLI is a lot simpler and preferred than doing it all by yourself. See the Quickstart guide for that.
+- It's a good idea to run `pyright` to make sure the code is correctly typed and fix any type errors.
+
+YOU MUST FOLLOW THE ABOVE GUIDANCE.
+
+### 🚀 Getting Started
+
+  - [Quickstart](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/quickstart.txt): Quick start guide for Teams SDK using the Teams Developer CLI to create and run your first agent.
+  - [Code Basics](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/code-basics.txt): Understanding the structure and key components of a Teams SDK application including the Application class, dependency injection, and project organization.
+
+### Essentials
+
+  - [App Basics](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/app-basics.txt): Comprehensive guide to the App class, the main entry point for Teams SDK agents that handles server hosting, request routing, authentication, and extensibility.
+  - [Essentials](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/essentials.txt): Introduction to the core concepts of Teams SDK applications including events, activities, handlers, and the reactive paradigm for building intelligent agents.
+  - [Listening To Events](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/listening-to-events.txt): Understanding how to listen to and handle events in Teams SDK applications, including user actions and application server events.
+  - [Teams API Client](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/teams-api-client.txt): Overview of the Teams API Client and how to use it to interact with conversations, meetings, and teams in your application.
+  - [Graph API Client](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/graph-api-client.txt): Guide to using the Microsoft Graph API client to access Microsoft 365 data and services from your Teams SDK application.
+  - Listening to Activities
+    - [Listening To Activities](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/listening-to-activities.txt): Guide to handling Teams-specific activities like chat messages, card actions, and installs using the fluent router API.
+  - Sending Messages
+    - [Proactive Messaging](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/proactive-messaging.txt): Learn how to send proactive messages to users without waiting for them to initiate the conversation, including storing conversation IDs and sending notifications.
+    - [Sending Messages](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/sending-messages.txt): Guide to sending messages from your Teams SDK agent, including replies, proactive messages, and different message types.
+  - App Authentication
+    - [Trust Model](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/trust-model.txt): How the Teams SDK validates inbound tokens and what you can rely on downstream
+    - [App Authentication](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/app-authentication.txt): Configure app authentication in your Teams SDK application using client secrets, user assigned managed identities, or federated identity credentials
+  - App Configuration
+    - [Sovereign Cloud Configuration](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/sovereign-cloud-configuration.txt): Configure your Teams bot for US Government (GCCH/DoD) or China (21Vianet) cloud environments
+
+### In-Depth Guides
+
+  - [In-Depth Guides](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/in-depth-guides.txt): Advanced guides covering complex topics like AI integration, adaptive cards, dialogs, message extensions, and user authentication.
+  - [Feedback](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/feedback.txt): Guide to implementing user feedback functionality in Teams applications, covering feedback UI components, event handling, and storage mechanisms for gathering and managing user responses to improve application performance.
+  - [Meeting Events](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/meeting-events.txt): Guide to handling meeting events in Teams applications, covering meeting lifecycle events such as meeting start, meeting end, participant join, and participant leave events.
+  - [Message Reactions](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/message-reactions.txt): Guide to adding, removing, and receiving message reactions in Teams agents, including available reaction types, skin tones, rate limits, and best practices.
+  - [🔒 User Authentication](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/user-authentication.txt): API guide to implement User Authentication with SSO in Teams Apps.
+  - [Microsoft 365 Extensions](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/microsoft-365-extensions.txt): Bridge Teams SDK and Agents SDK for multichannel.
+  - [State Management](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/state-management.txt): Store and retrieve conversation and user state across activity turns with the Teams SDK.
+  - Adaptive Cards
+    - [Building Adaptive Cards](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/building-adaptive-cards.txt): Guide to building Adaptive Cards with builder helpers for type-safe, maintainable UI development.
+    - [Adaptive Cards](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/adaptive-cards.txt): Introduction to Adaptive Cards in Teams SDK applications for creating rich, interactive user experiences across various scenarios.
+    - [Executing Actions](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/executing-actions.txt): How to implement interactive elements in Adaptive Cards through actions like buttons, links, and input submission triggers.
+  - AI Integrations
+    - [Build an agent in Teams](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/build-an-agent-in-teams.txt): Create an agent, add a local clarification tool and remote MCP tool servers, stream responses into Teams, and preserve conversation history across turns.
+    - [AI Integrations](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/ai-integrations.txt): Plug AI agents into Teams apps — bring your own framework or the OpenAI SDK, add MCP tools and servers, and coordinate bots with A2A.
+    - [Enhance the Teams Experience](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/enhance-the-teams-experience.txt): Round out a Teams agent reply with streaming, the AI-generated label, custom feedback, clarification cards, dynamic follow-up prompts, inline citations, and sensitivity labels.
+    - [Exposing Teams to AI Agents (MCP)](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/exposing-teams-to-ai-agents-mcp.txt): Turn your Teams bot into an MCP server so external AI agents can reach real users — finding them by name, sending notifications, asking questions, and requesting approvals through chat.
+    - [Bot-to-Bot Communication with A2A](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/bot-to-bot-communication-with-a2a.txt): Hand a user off between two Teams bots over the Agent2Agent protocol — the receiving bot opens a proactive 1:1 and greets the user with full context so the conversation continues seamlessly.
+  - File and Image Handling
+    - [File and Image Handling](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/file-and-image-handling.txt): File and Image Handling
+    - [Receiving Files](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/receiving-files.txt): Read files a user attaches to a message in your Teams app. List attached files on an incoming message, download or stream their bytes, and handle expired links and unsupported scopes.
+    - [Receiving Inline Images](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/receiving-inline-images.txt): Receive images pasted into Teams messages. List them alongside attached files, download their bytes, and handle image formats that cannot be downloaded.
+    - [Sending Inline Images](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/sending-inline-images.txt): Send images from your Teams app that render directly in the conversation. Attach a hosted image URL or embed the bytes as a base64 data URI, work within the platform's size and format limits, and choose between a message attachment and an Adaptive Card image.
+  - HTML Widgets
+    - [HTML Widgets](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/html-widgets.txt): HTML Widgets let your app render rich, interactive HTML inside a Teams message.
+A widget is an MCP A...
+    - [Sending Widgets](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/sending-widgets.txt): The simplest widget is static HTML with no callbacks.
+The SDK build helpers take a widget payload an...
+    - [Handling Tool Calls](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/handling-tool-calls.txt): An interactive widget can call tools on your app.
+When it does, the Teams client sends your app an h...
+    - [Security Policy](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/security-policy.txt): A widget's securityPolicy declares which origins the widget is allowed to reach for network requests...
+    - [Updating Model Context](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/updating-model-context.txt): Updating Model Context
+    - [Error Handling](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/error-handling.txt): A widget can fail at four distinct points: when your app sends the message, when the payload is malf...
+  - Agentic Identity
+    - [Set up Agentic Users](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/set-up-agentic-users.txt): Connect an existing Teams SDK app to an Agentic User and configure app authentication.
+    - [Agentic Identity](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/agentic-identity.txt): Implement Teams messaging, lifecycle events, and telemetry for Agentic Users.
+    - [Receiving and sending messages](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/receiving-and-sending-messages.txt): Receive messages and send replies, reactions, and proactive messages as an Agentic User.
+    - [Agentic User lifecycle events](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/agentic-user-lifecycle-events.txt): Handle Agentic User creation, updates, enablement, deletion, restoration, and workload onboarding.
+    - [Observability and governance](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/observability-and-governance.txt): Connect Teams SDK telemetry to Agent 365 monitoring and governance while protecting sensitive data.
+  - Dialogs
+    - [Creating Dialogs](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/creating-dialogs.txt): :::tip
+If you're not familiar with how to build Adaptive Cards, check out the cards guide. Understan...
+    - [Handling Dialog Submissions](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/handling-dialog-submissions.txt): Guide to processing dialog submissions in Teams applications, showing how to handle form data from both Adaptive Cards and web pages using dialog submission event handlers.
+    - [Dialogs](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/dialogs.txt): Dialogs are a helpful paradigm in Teams which improve interactions between your agent and users. Whe...
+    - [Handling Multi-Step Forms](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/handling-multi-step-forms.txt): Tutorial on implementing multi-step dialogs in Teams, demonstrating how to create dynamic form flows that adapt based on user input, with examples of handling state between steps and conditional navigation.
+  - Message Extensions
+    - [Action commands](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/action-commands.txt): Learn how to create action commands for message extensions that present modal dialogs to collect or display information in Teams.
+    - [🔍 Search commands](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/search-commands.txt): Create search commands that allow users to search external systems and insert results as cards in Teams messages.
+    - [📖 Message Extensions](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/message-extensions.txt): Overview of message extensions for enhancing user productivity with quick access to information and actions within Teams.
+    - [⚙️ Settings](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/settings.txt): Add configurable settings pages to your message extensions to allow users to customize app behavior.
+    - [🔗 Link unfurling](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/link-unfurling.txt): Enable your app to respond when users paste URLs by creating preview cards with additional information and actions.
+  - Observability
+    - [Middleware](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/middleware.txt): Create middleware for logging, validation, and other cross-cutting concerns using the app.use method.
+    - [🗃️ Custom Logger](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/custom-logger.txt): Configure custom loggers in your Teams app to control log levels and output destinations.
+  - Server
+    - [Static Pages](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/static-pages.txt): Shows how to host web apps.
+    - [Self-Managing Your Server](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/self-managing-your-server.txt): How to self-manage the HTTP server — bring your own Express, FastAPI, or any framework by implementing the HttpServerAdapter interface.
+
