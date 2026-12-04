@@ -2,7 +2,7 @@
 
 Port a Slack Bolt bot (any language) to the Teams SDK, or set up Teams infra from a Slack manifest alone: read the source (or manifest), look up each Slack concept against the installed Teams SDK's own source/types to find its current equivalent (if any), present a diff.
 
-**Ground truth:** the installed `@microsoft/teams.*` (TS) / `microsoft-teams` (Python) / `Microsoft.Teams.*` (C#) package's own types/source, or `https://microsoft.github.io/teams-sdk/llms_docs/llms_typescript_full.txt` (swap language). For Bolt: the installed package's types/source, or `https://github.com/slackapi/bolt-js` (swap for `bolt-python` etc.).
+**Ground truth:** the installed `@microsoft/teams.*` (TS) / `microsoft-teams` (Python) / `Microsoft.Teams.*` (C#) package's own types/source. For documentation, fetch the [Microsoft Learn llms.txt index](https://learn.microsoft.com/microsoftteams/platform/llms.txt), then use Learn MCP to fetch relevant articles for the target language or search for the specific SDK feature. Follow the [documentation workflow](../SKILL.md#microsoft-learn-documentation), including its fallback if Learn MCP is unavailable. For Bolt: the installed package's types/source, or `https://github.com/slackapi/bolt-js` (swap for `bolt-python` etc.).
 
 ## Steps
 
