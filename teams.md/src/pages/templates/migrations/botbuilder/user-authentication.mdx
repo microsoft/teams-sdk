@@ -1,17 +1,8 @@
 ---
-sidebar_position: 4
-sidebar_label: User Authentication
-title: User Authentication
-languages: ['typescript', 'python']
-summary: Migrate from BotBuilder's complex OAuthPrompt dialogs to Teams SDK's simple signin/signout methods.
+unlisted: true
+suppressLanguageIncludeWarning: true
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
+import DocumentationRedirect from '@site/src/components/DocumentationRedirect';
 
-# User Authentication
-
-BotBuilder uses its `dialogs` for authentication via the `OAuthPrompt`. Teams SDK doesn't have any
-equivalent feature for dialogs, but we do support auth flows in our own way via our <LanguageInclude content={{"typescript": "`signin` and `signout`", "csharp": "`SignIn` and `SignOut`", "python": "`sign_in` and `sign_out`"}} /> methods.
-
-<LanguageInclude section="example" />
+<DocumentationRedirect to="https://learn.microsoft.com/microsoftteams/platform/botbuilder-migration/user-authentication" />

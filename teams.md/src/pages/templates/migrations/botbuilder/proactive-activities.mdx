@@ -1,18 +1,8 @@
 ---
-sidebar_position: 2
-sidebar_label: Proactive Activities
-title: Proactive Activities
-languages: ['typescript', 'python']
-summary: Migrate from BotBuilder's complex conversation reference handling to Teams SDK's simple conversation ID-based proactive messaging.
+unlisted: true
+suppressLanguageIncludeWarning: true
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
+import DocumentationRedirect from '@site/src/components/DocumentationRedirect';
 
-# Proactive Activities
-
-The BotBuilder proactive message flow requires storing a conversation reference. 
-In Teams SDK, we expose a <LanguageInclude content={{"typescript": "`send`", "csharp": "`SendAsync`", "python": "`send`"}} /> method in the `App` class, almost identical to the one 
-passed into our activity handlers through our context. This method accepts a <LanguageInclude content={{"typescript": "`conversationId`", "csharp": "`conversationId`", "python": "`conversation_id`"}} />, so storing just that is enough!
-
-<LanguageInclude section="example" />
+<DocumentationRedirect to="https://learn.microsoft.com/microsoftteams/platform/botbuilder-migration/proactive-activities" />
