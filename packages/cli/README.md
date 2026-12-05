@@ -55,6 +55,12 @@ the command and its compliance-boundary-specific installation, not a person.
 Arguments, paths, project names, credentials, and raw errors are excluded; account
 identifiers remain behind a separate, disabled privacy gate.
 
+Workflow milestones have an additional build-time gate, also off. After approval,
+they can describe project scaffolding, cached/new sign-in, registration and
+confirmed app links, endpoint/socket configuration, install-link opening, and
+first observed use of a changed CLI version. Opening an install link is not proof
+that an app was installed or replied in Teams.
+
 `TEAMS_CLI_TELEMETRY_OPTOUT=1` or `DO_NOT_TRACK=1` disables collection for that run.
 Neither a zero-valued veto, signing in, nor `--yes` opts you in. Setting the
 preference to `off` deletes telemetry identifiers and queued events without
@@ -63,7 +69,8 @@ changing authentication or ordinary configuration.
 Set `TEAMS_CLI_TELEMETRY_DEBUG=1` to preview the exact event bodies on stderr with
 zeroed identifiers. Preview works without keys and never sends, prompts, or saves
 telemetry state. See [the telemetry guide](../../teams.md/docs/cli/telemetry.md) for
-consent, queue, routing, and delivery details.
+consent, workflow boundaries, local project correlation, routing, and delivery
+details.
 
 ## AI Agent Skills
 
