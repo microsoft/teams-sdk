@@ -13,12 +13,17 @@ import {
 import { fetchAppDetailsV2 } from '../../../apps/api.js';
 import { pickApp } from '../../../utils/app-picker.js';
 import { ensureAz, runAz } from '../../../utils/az.js';
-import { resolveSubscription, resolveResourceGroup, ensureTenantMatch } from '../../../utils/az-prompts.js';
+import {
+  resolveSubscription,
+  resolveResourceGroup,
+  ensureTenantMatch,
+} from '../../../utils/az-prompts.js';
 import { CliError, wrapAction } from '../../../utils/errors.js';
 import { confirmAction } from '../../../utils/interactive.js';
 import { outputJson } from '../../../utils/json-output.js';
 import { logger } from '../../../utils/logger.js';
 import { createSilentSpinner } from '../../../utils/spinner.js';
+import { exitWithTelemetry } from '../../../telemetry/lifecycle.js';
 
 interface BotMigrateOutput {
   botId: string;
@@ -275,7 +280,7 @@ export const botMigrateCommand = new Command('migrate')
             logger.error(pc.cyan(`  teams app create --name "${botName}" --teams-managed`));
           }
         }
-        process.exit(1);
+        return exitWithTelemetry(1, 'failed', error);
       }
 
       if (options.json) {

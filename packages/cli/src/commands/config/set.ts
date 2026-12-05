@@ -24,6 +24,10 @@ const ALIASES: Record<string, Record<string, string>> = {
 
 /** Interactive choice labels for each key */
 const CHOICES: Record<string, { name: string; value: string }[]> = {
+  telemetry: [
+    { name: 'Off (do not share usage telemetry)', value: 'off' },
+    { name: 'On (opt in to usage telemetry)', value: 'on' },
+  ],
   'default-bot-location': [
     { name: 'Teams managed (no Azure subscription needed)', value: 'tm' },
     { name: 'Azure (requires az CLI + subscription)', value: 'azure' },
@@ -57,7 +61,9 @@ export const configSetCommand = new Command('set')
         throw new CliError(
           'VALIDATION_MISSING',
           `Missing value for ${key}.`,
-          spec.values ? `Valid values: ${spec.values.map((v) => displayValue(key, v)).join(', ')}` : spec.description
+          spec.values
+            ? `Valid values: ${spec.values.map((v) => displayValue(key, v)).join(', ')}`
+            : spec.description
         );
       }
 
@@ -73,7 +79,7 @@ export const configSetCommand = new Command('set')
       }
 
       const current = await getConfig(key);
-      if (value === current) {
+      if (value === current && !(key === 'telemetry' && value === 'off')) {
         if (options.json) {
           outputJson({ key, value } satisfies ConfigSetOutput);
         } else {
