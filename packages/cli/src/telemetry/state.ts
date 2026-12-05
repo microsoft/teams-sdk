@@ -545,7 +545,8 @@ export class TelemetryState {
     while (true) {
       if (expired(call)) return undefined;
       try {
-        if (!(await this.publishLock(file, token, call))) return undefined;
+        // A successful publication belongs to the caller's deadline, not the retry budget.
+        if (!(await this.publishLock(file, token, options))) return undefined;
         return async (): Promise<void> => {
           if ((await lockOwner(file))?.token === token) await unlink(file).catch(() => undefined);
         };

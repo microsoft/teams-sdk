@@ -10,7 +10,14 @@ const fixtures: string[] = [];
 
 interface LockFault {
   code: 'EPERM' | 'EACCES' | 'EBUSY' | undefined;
-  pause: { reached: () => void; wait: Promise<void>; triggered: boolean } | undefined;
+  pause:
+    | {
+        target: 'write.lock' | 'telemetry-consent.lock';
+        reached: () => void;
+        wait: Promise<void>;
+        triggered: boolean;
+      }
+    | undefined;
 }
 
 const fault = vi.hoisted((): LockFault => ({ code: undefined, pause: undefined }));
@@ -26,8 +33,8 @@ vi.mock('node:fs/promises', async (importOriginal): Promise<typeof import('node:
   const pauseCreation = async (file: Parameters<typeof fs.open>[0]): Promise<void> => {
     if (
       typeof file === 'string' &&
-      file.endsWith('telemetry-consent.lock') &&
       fault.pause &&
+      file.endsWith(fault.pause.target) &&
       !fault.pause.triggered
     ) {
       fault.pause.triggered = true;
@@ -225,6 +232,7 @@ describe('isolated telemetry consent and state', () => {
       reached = resolve;
     });
     fault.pause = {
+      target: 'telemetry-consent.lock',
       wait,
       reached: (): void => {
         reached?.();
@@ -253,6 +261,53 @@ describe('isolated telemetry consent and state', () => {
     expect(contents).toContain('"pid"');
     expect(await original.setPreference('off')).toBe(true);
   });
+
+  it.each(['active', 'aborted', 'expired'] as const)(
+    'respects the %s caller after an uncontended publication exceeds the contention budget',
+    async (owner: 'active' | 'aborted' | 'expired'): Promise<void> => {
+      const original = await fixture();
+      const session = await enrolled(original);
+      const state = new TelemetryState(original.directory, { lockTimeoutMs: 20 });
+      let release: (() => void) | undefined;
+      let reached: (() => void) | undefined;
+      const wait = new Promise<void>((resolve): void => {
+        release = resolve;
+      });
+      const barrier = new Promise<void>((resolve): void => {
+        reached = resolve;
+      });
+      fault.pause = {
+        target: 'write.lock',
+        wait,
+        reached: (): void => {
+          reached?.();
+        },
+        triggered: false,
+      };
+      const controller = new AbortController();
+      const deadline = performance.now() + 500;
+      const action = vi.fn((data: TelemetryData): number => data.nextSequence++);
+      const pending = state.update(session, action, { signal: controller.signal, deadline });
+      try {
+        await barrier;
+        await new Promise<void>((resolve): void => {
+          setTimeout(
+            resolve,
+            owner === 'expired' ? Math.max(50, deadline - performance.now() + 1) : 50
+          );
+        });
+        if (owner === 'aborted') controller.abort();
+      } finally {
+        release?.();
+      }
+      expect(await pending).toBe(owner === 'active' ? 1 : undefined);
+      expect(action).toHaveBeenCalledTimes(owner === 'active' ? 1 : 0);
+      expect((await state.read(session))?.nextSequence).toBe(owner === 'active' ? 2 : 1);
+      expect(await readdir(state.generationDirectory(session))).toEqual(
+        owner === 'active' ? ['state.json'] : []
+      );
+    }
+  );
 
   it('serializes native request admission with explicit revocation', async () => {
     const state = await fixture();
