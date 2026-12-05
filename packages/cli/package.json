@@ -44,6 +44,8 @@
     "@azure/msal-node": "^5.4.0",
     "@azure/msal-node-extensions": "^5.0.4",
     "@inquirer/prompts": "^7.2.1",
+    "@microsoft/1ds-post-js": "4.4.6",
+    "@microsoft/applicationinsights-core-js": "3.4.6",
     "adm-zip": "^0.6.1",
     "ajv": "^8.20.0",
     "ajv-draft-04": "^1.0.0",
