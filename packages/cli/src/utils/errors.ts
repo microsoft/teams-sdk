@@ -1,6 +1,11 @@
 import pc from 'picocolors';
 import { outputJson } from './json-output.js';
 import { logger } from './logger.js';
+import {
+  exitWithTelemetry,
+  prepareTelemetryExit,
+  waitForTelemetryCancellation,
+} from '../telemetry/lifecycle.js';
 
 export type ErrorCode =
   // Auth
@@ -124,8 +129,13 @@ export function wrapAction<T extends ActionFn>(fn: T): T {
     try {
       await fn(...args);
     } catch (error) {
+      const cancelled = waitForTelemetryCancellation(error);
+      if (cancelled) {
+        await cancelled;
+        return;
+      }
       if (error instanceof Error && error.name === 'ExitPromptError') {
-        process.exit(0);
+        return exitWithTelemetry(0, 'cancelled');
       }
 
       // Find options.json in Commander args
@@ -137,6 +147,8 @@ export function wrapAction<T extends ActionFn>(fn: T): T {
         }
       }
 
+      const pending = prepareTelemetryExit(1, 'failed', error);
+      if (pending) await pending;
       handleError(error, json);
     }
   };

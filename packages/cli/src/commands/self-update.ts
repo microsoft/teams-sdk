@@ -8,6 +8,7 @@ import {
   runSelfUpdateCommand,
 } from '../utils/self-update.js';
 import { fetchLatestVersion, getCurrentVersion, isNewerVersion } from '../utils/update-info.js';
+import { exitWithTelemetry } from '../telemetry/lifecycle.js';
 
 interface SelfUpdateOptions {
   force?: boolean;
@@ -77,6 +78,6 @@ export const selfUpdateCommand = new Command('self-update')
   .option('--force', '[OPTIONAL] Run update even when the current version is already up to date')
   .action(async (options: SelfUpdateOptions) => {
     if (!(await runSelfUpdate(options))) {
-      process.exit(1);
+      return exitWithTelemetry(1, 'failed');
     }
   });

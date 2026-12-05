@@ -32,6 +32,10 @@ export const configCommand = new Command('config')
               name: `Default bot location ${pc.dim(`(${currentBotLoc === 'tm' ? 'teams-managed' : 'azure'})`)}`,
               value: 'default-bot-location',
             },
+            {
+              name: `Telemetry preference ${pc.dim(`(${await getConfig('telemetry')})`)}`,
+              value: 'telemetry',
+            },
             ...(await Promise.all(
               AGENT_CONFIG_MENU_ITEMS.map(async ({ name, key }) => {
                 const current = await getConfig(key);

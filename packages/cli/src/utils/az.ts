@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { platform } from 'node:os';
 import { logger } from './logger.js';
 import { CliError } from './errors.js';
+import { isTelemetryCancellation, telemetryCancellationSignal } from '../telemetry/lifecycle.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -19,8 +20,11 @@ const AZ_ARGS_PREFIX = IS_WINDOWS ? ['/c', 'az.cmd'] : [];
  * On Unix: az <args>
  */
 async function execAz(args: string[]): Promise<{ stdout: string }> {
+  const signal = telemetryCancellationSignal();
+  signal?.throwIfAborted();
   return execFileAsync(AZ_COMMAND, [...AZ_ARGS_PREFIX, ...args], {
     encoding: 'utf-8',
+    ...(signal ? { signal } : {}),
   });
 }
 
@@ -28,7 +32,8 @@ export async function isAzInstalled(): Promise<boolean> {
   try {
     await execAz(['version']);
     return true;
-  } catch {
+  } catch (error) {
+    if (isTelemetryCancellation(error)) throw error;
     return false;
   }
 }
@@ -37,7 +42,8 @@ export async function isAzLoggedIn(): Promise<boolean> {
   try {
     await execAz(['account', 'show']);
     return true;
-  } catch {
+  } catch (error) {
+    if (isTelemetryCancellation(error)) throw error;
     return false;
   }
 }

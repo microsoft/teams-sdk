@@ -13,6 +13,7 @@ import {
 } from '../../project/scaffold.js';
 import { runAppCreate, type AppCreateOutput } from '../app/create.js';
 import { type AgentUserCreateOutput, runAgentUserCreate } from '../agent/user/create.js';
+import { beforeTelemetryStart } from '../../telemetry/lifecycle.js';
 
 export interface ProjectNewOutput {
   name: string;
@@ -236,14 +237,22 @@ export async function createProjectFromTemplate(
       name
     );
     logger.info('');
-    logger.info(pc.bold('To provision an app or agentic user and write credentials, run from the project folder:'));
-    logger.info(pc.cyan(`  ${appCreateCommandFor(rawName.trim(), credentialDisplayFromProjectFolder)}`));
+    logger.info(
+      pc.bold(
+        'To provision an app or agentic user and write credentials, run from the project folder:'
+      )
+    );
+    logger.info(
+      pc.cyan(`  ${appCreateCommandFor(rawName.trim(), credentialDisplayFromProjectFolder)}`)
+    );
     logger.info(pc.dim('  (Teams app)'));
     logger.info(pc.cyan(`  ${agentUserCreateCommandHint(credentialDisplayFromProjectFolder)}`));
     logger.info(pc.dim('  (Agent 365 agentic user -- creates the blueprint + identity too)'));
   }
 
   if (options.start && strategy.startProject) {
+    const pending = beforeTelemetryStart();
+    if (pending) await pending;
     strategy.startProject(targetDir, name);
   } else {
     strategy.renderNextSteps(name);

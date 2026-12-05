@@ -1,6 +1,7 @@
 import { search } from '@inquirer/prompts';
 import pc from 'picocolors';
-import { createSpinner } from 'nanospinner';
+import { createSilentSpinner } from './spinner.js';
+import { exitWithTelemetry } from '../telemetry/lifecycle.js';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../auth/index.js';
 import { fetchApps } from '../apps/index.js';
 import type { AppSummary } from '../apps/types.js';
@@ -37,7 +38,7 @@ export async function pickApp(): Promise<PickAppResult> {
     throw new CliError('AUTH_TOKEN_FAILED', 'Failed to get token.', 'Try `teams login` again.');
   }
 
-  const spinner = createSpinner('Fetching apps...').start();
+  const spinner = createSilentSpinner('Fetching apps...').start();
   let apps: AppSummary[];
   try {
     apps = await fetchApps(token);
@@ -52,7 +53,7 @@ export async function pickApp(): Promise<PickAppResult> {
 
   if (apps.length === 0) {
     logger.info(pc.dim('No apps found.'));
-    process.exit(0);
+    return exitWithTelemetry(0, 'succeeded');
   }
 
   logger.info(pc.dim(`Tip: pass ${pc.cyan('<appId>')} as the first argument to skip this prompt`));
@@ -74,7 +75,7 @@ export async function pickApp(): Promise<PickAppResult> {
     return { app, token };
   } catch (error) {
     if (error instanceof Error && error.name === 'ExitPromptError') {
-      process.exit(0);
+      return exitWithTelemetry(0, 'cancelled');
     }
     throw error;
   }

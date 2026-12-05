@@ -1,10 +1,12 @@
 import { Command } from 'commander';
-import { createSpinner } from 'nanospinner';
+import type { AccountInfo } from '@azure/msal-node';
 import { login, getAccount } from '../../auth/index.js';
 import { logger } from '../../utils/logger.js';
 import { isInteractive, isLocalSession } from '../../utils/interactive.js';
 import { wrapAction } from '../../utils/errors.js';
 import { checkAndDisplayEnvironment } from '../../utils/environment.js';
+import { createSilentSpinner } from '../../utils/spinner.js';
+import { observeTelemetryAccount } from '../../telemetry/context.js';
 
 interface LoginCommandOptions {
   deviceCode?: boolean;
@@ -20,15 +22,19 @@ export const loginCommand = new Command('login')
       if (existingAccount) {
         logger.info(`Already logged in as ${existingAccount.username}`);
         logger.info('Run "teams logout" first to switch accounts.');
+        await observeTelemetryAccount({
+          localAccountId: existingAccount.localAccountId,
+          tenantId: existingAccount.tenantId,
+        });
         return;
       }
 
       const forceDeviceCode = options.deviceCode;
       const useBrowser = !forceDeviceCode && isInteractive() && isLocalSession();
 
-      let account;
+      let account: AccountInfo;
       if (useBrowser) {
-        const spinner = createSpinner('Opening browser for login...').start();
+        const spinner = createSilentSpinner('Opening browser for login...').start();
         try {
           account = await login();
           spinner.success({ text: `Logged in as ${account.username}` });
@@ -42,6 +48,10 @@ export const loginCommand = new Command('login')
         logger.info(`Logged in as ${account.username}`);
       }
 
+      await observeTelemetryAccount({
+        localAccountId: account.localAccountId,
+        tenantId: account.tenantId,
+      });
       await checkAndDisplayEnvironment(account);
     })
   );

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createRequire } from 'node:module';
-import { program, Command } from 'commander';
+import { program, Command, CommanderError } from 'commander';
 import { loginCommand, logoutCommand } from './commands/auth/index.js';
 import { statusCommand } from './commands/status.js';
 import { feedbackCommand } from './commands/feedback.js';
@@ -14,10 +14,21 @@ import { handleJsonHelp } from './utils/json-help.js';
 import { logger, setVerbose } from './utils/logger.js';
 import { isInteractive, setAutoConfirm } from './utils/interactive.js';
 import { checkForUpdates } from './utils/update-check.js';
+import { createCommandTelemetry, type CommandTelemetry } from './telemetry/controller.js';
+import { prepareTelemetryExit, waitForTelemetryCancellation } from './telemetry/lifecycle.js';
 import pc from 'picocolors';
 
-// Safety net: catch CliError thrown from shared utilities in non-wrapped commands
-process.on('unhandledRejection', (error) => {
+let telemetry: CommandTelemetry | undefined;
+const entered = { time: new Date(), monotonic: performance.now() };
+
+interface RootOptions {
+  verbose?: boolean;
+  yes?: boolean;
+  disableAutoUpdate?: boolean;
+  json?: boolean;
+}
+
+function renderUnhandledError(error: unknown): never {
   if (error instanceof CliError) {
     logger.error(pc.red(error.message));
     if (error.suggestion) logger.error(error.suggestion);
@@ -25,10 +36,18 @@ process.on('unhandledRejection', (error) => {
     logger.error(pc.red(error instanceof Error ? error.message : 'Unknown error'));
   }
   process.exit(1);
+}
+
+// Preserve human rendering for failures in commands without a JSON error wrapper.
+process.on('unhandledRejection', (error: unknown): void => {
+  if (waitForTelemetryCancellation(error)) return;
+  const pending = prepareTelemetryExit(1, 'failed', error);
+  if (pending) void pending.then((): never => renderUnhandledError(error));
+  else renderUnhandledError(error);
 });
 
 const require = createRequire(import.meta.url);
-const { version } = require('../package.json');
+const { version }: { version: string } = require('../package.json');
 
 // Teams brand purple (#7B83EB) via truecolor escape
 function teamsColor(text: string): string {
@@ -50,16 +69,17 @@ program
     return `\nInteractive mode: ${status}\n  Set ${pc.cyan('TEAMS_NO_INTERACTIVE=1')} to disable, unset to enable.`;
   })
   .hook('preAction', async (thisCommand, actionCommand) => {
-    const opts = thisCommand.optsWithGlobals();
+    const opts = thisCommand.optsWithGlobals<RootOptions>();
     if (opts.verbose) {
       setVerbose(true);
     }
     if (opts.yes) {
       setAutoConfirm(true);
     }
+    await telemetry?.beforeAction(actionCommand);
     if (
       !opts.disableAutoUpdate &&
-      !actionCommand.optsWithGlobals().json &&
+      !actionCommand.optsWithGlobals<RootOptions>().json &&
       actionCommand.name() !== 'self-update' &&
       // status reports the version itself
       actionCommand.name() !== 'status'
@@ -89,6 +109,30 @@ const newRedirect = new Command('new')
   });
 program.addCommand(newRedirect);
 
-if (!handleJsonHelp(program, version)) {
-  program.parse();
+async function main(): Promise<void> {
+  telemetry = await createCommandTelemetry({ version, start: entered });
+  telemetry.bind(program);
+  try {
+    if (!handleJsonHelp(program, version)) await program.parseAsync();
+    await telemetry.finalize('succeeded');
+    if (telemetry.timedOut) process.exit(process.exitCode ?? 0);
+  } catch (error) {
+    const cancelled = waitForTelemetryCancellation(error);
+    if (cancelled) {
+      await cancelled;
+      return;
+    }
+    if (error instanceof CommanderError) {
+      await telemetry.beforeExit(
+        error.exitCode,
+        error.exitCode === 0 ? 'succeeded' : 'failed',
+        error
+      );
+      process.exit(error.exitCode);
+    }
+    await telemetry.beforeExit(1, 'failed', error);
+    renderUnhandledError(error);
+  }
 }
+
+void main();
