@@ -37,6 +37,34 @@ Use these options for CI and agent workflows:
 
 Set `TEAMS_NO_INTERACTIVE=1` to disable interactive prompts entirely.
 
+## Usage telemetry
+
+Usage telemetry is off by default. This build has no configured ingestion keys and
+no production boundary lookup, so it never prompts, records, queues, or sends
+telemetry. An explicit configuration command can still save your preference:
+
+```bash
+teams config get telemetry --json
+teams config set telemetry on
+teams config set telemetry off
+```
+
+In a configured build, the first opted-in command records its start and outcome,
+CLI/Node versions, OS, and rounded monotonic duration. Random identifiers correlate
+the command and its compliance-boundary-specific installation, not a person.
+Arguments, paths, project names, credentials, and raw errors are excluded; account
+identifiers remain behind a separate, disabled privacy gate.
+
+`TEAMS_CLI_TELEMETRY_OPTOUT=1` or `DO_NOT_TRACK=1` disables collection for that run.
+Neither a zero-valued veto, signing in, nor `--yes` opts you in. Setting the
+preference to `off` deletes telemetry identifiers and queued events without
+changing authentication or ordinary configuration.
+
+Set `TEAMS_CLI_TELEMETRY_DEBUG=1` to preview the exact event bodies on stderr with
+zeroed identifiers. Preview works without keys and never sends, prompts, or saves
+telemetry state. See [the telemetry guide](../../teams.md/docs/cli/telemetry.md) for
+consent, queue, routing, and delivery details.
+
 ## AI Agent Skills
 
 Use Teams developer skills to help AI assistants manage Teams bot infrastructure:

@@ -14,6 +14,7 @@ Teams Developer CLI for managing Microsoft Teams apps. Create, manage, and confi
 - **Messaging Modes** — Use sockets for local bot development without a public endpoint or tunnel, or HTTP for deployed endpoints. See [messaging-mode commands](commands/index.md#messaging-mode-commands) for setup and current availability requirements.
 - **Authentication** — Generate client secrets for your AAD apps and manage bot credentials.
 - **AI Agent Friendly** — Structured JSON help output for AI consumption.
+- **Opt-in Usage Telemetry** — Explicit consent and a no-send payload preview. Collection is disabled in the current build. See [Telemetry](telemetry.md).
 
 ## Get Started
 
