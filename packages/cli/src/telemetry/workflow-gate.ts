@@ -1,0 +1,1 @@
+export const WORKFLOW_COLLECTION_APPROVED = false;
