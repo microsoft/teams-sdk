@@ -20,9 +20,16 @@ import { logger } from '../../utils/logger.js';
 import { isInteractive, confirmAction } from '../../utils/interactive.js';
 import { getConfig } from '../../utils/config.js';
 import { ensureAz, runAz } from '../../utils/az.js';
-import { resolveSubscription, resolveResourceGroup, ensureTenantMatch } from '../../utils/az-prompts.js';
+import {
+  resolveSubscription,
+  resolveResourceGroup,
+  ensureTenantMatch,
+} from '../../utils/az-prompts.js';
 import { createSilentSpinner } from '../../utils/spinner.js';
 import { openInBrowser, printLinkBanner } from '../../utils/browser.js';
+import { withOperation, type Operation } from '../../telemetry/operations.js';
+import { completeRegistration } from '../../telemetry/workflow.js';
+import { openInstallLink } from '../../telemetry/install.js';
 import { parseMessagingMode, promptMessagingMode } from './messaging-mode.js';
 import {
   collectCreateAdvancedOptions,
@@ -91,10 +98,7 @@ interface PreparedAppCreate {
 
 function parseSignInAudienceOption(value: string): SignInAudienceOption {
   if (!isSignInAudienceOption(value)) {
-    throw new CliError(
-      'VALIDATION_FORMAT',
-      '--sign-in-audience must be myOrg or multipleOrgs.'
-    );
+    throw new CliError('VALIDATION_FORMAT', '--sign-in-audience must be myOrg or multipleOrgs.');
   }
   return value;
 }
@@ -102,6 +106,19 @@ function parseSignInAudienceOption(value: string): SignInAudienceOption {
 export async function runAppCreate(
   options: CreateOptions,
   runOptions: AppCreateRunOptions = {}
+): Promise<AppCreateOutput | undefined> {
+  return withOperation(
+    'app.register',
+    {},
+    (operation): Promise<AppCreateOutput | undefined> =>
+      runAppCreateCore(options, runOptions, operation)
+  );
+}
+
+async function runAppCreateCore(
+  options: CreateOptions,
+  runOptions: AppCreateRunOptions,
+  operation: Operation
 ): Promise<AppCreateOutput | undefined> {
   const prepared = await prepareAppCreate(options, runOptions);
 
@@ -114,13 +131,11 @@ export async function runAppCreate(
   }
 
   if (!(await confirmAction('Confirm creation?', prepared.silent))) {
+    operation.cancel();
     return undefined;
   }
 
-  const result = await createApp(
-    prepared.input,
-    createSpinnerProgress(prepared.silent)
-  );
+  const result = await createApp(prepared.input, createSpinnerProgress(prepared.silent));
   const output = toAppCreateOutput(result, prepared.envPath);
   await renderAppCreateResult(output, result, prepared.envPath, options, runOptions);
   return output;
@@ -154,7 +169,9 @@ async function prepareAppCreate(
 
   const serviceManagementReference = options.serviceManagementReference?.trim();
   let signInAudienceOption = parseSignInAudienceOption(options.signInAudience ?? 'multipleOrgs');
-  const earlyColorIcon = options.colorIcon ? readAndValidateIcon(options.colorIcon, 192) : undefined;
+  const earlyColorIcon = options.colorIcon
+    ? readAndValidateIcon(options.colorIcon, 192)
+    : undefined;
   const earlyOutlineIcon = options.outlineIcon
     ? readAndValidateIcon(options.outlineIcon, 32)
     : undefined;
@@ -229,7 +246,9 @@ async function prepareAppCreate(
     scopeChoices = advancedOptions.manifest.scopes;
     developerOpts = advancedOptions.manifest.developer;
     signInAudienceOption = parseSignInAudienceOption(
-      options.signInAudience ?? advancedOptions.appRegistration?.signInAudience ?? signInAudienceOption
+      options.signInAudience ??
+        advancedOptions.appRegistration?.signInAudience ??
+        signInAudienceOption
     );
     if (advancedOptions.manifest.icons) {
       options.colorIcon ??= advancedOptions.manifest.icons.colorIconPath;
@@ -330,8 +349,10 @@ async function prepareAppCreate(
   }
   if (normalizedEndpoint) summaryLines.push(['Endpoint', normalizedEndpoint]);
   if (socketMode) summaryLines.push(['Messaging mode', 'Sockets']);
-  if (normalizedDescriptionOpts?.short) summaryLines.push(['Description', normalizedDescriptionOpts.short]);
-  if (scopeChoices && scopeChoices.length > 0) summaryLines.push(['Scopes', scopeChoices.join(', ')]);
+  if (normalizedDescriptionOpts?.short)
+    summaryLines.push(['Description', normalizedDescriptionOpts.short]);
+  if (scopeChoices && scopeChoices.length > 0)
+    summaryLines.push(['Scopes', scopeChoices.join(', ')]);
   if (normalizedDeveloperOpts?.name) summaryLines.push(['Developer', normalizedDeveloperOpts.name]);
   if (colorIconPath) summaryLines.push(['Color icon', colorIconPath]);
   if (outlineIconPath) summaryLines.push(['Outline icon', outlineIconPath]);
@@ -405,6 +426,7 @@ async function renderAppCreateResult(
     if (envPath) {
       writeCredentials(envPath, result.credentials);
     }
+    await completeRegistration(envPath);
     outputJson(output);
     return;
   }
@@ -421,7 +443,9 @@ async function renderAppCreateResult(
   }
   if (result.socketModeError) {
     logger.warn(pc.yellow(`\nSocket mode was not enabled: ${result.socketModeError}`));
-    logger.warn(`  To retry, run: ${pc.cyan(`teams app update ${result.teamsAppId} --messaging-mode socket`)}`);
+    logger.warn(
+      `  To retry, run: ${pc.cyan(`teams app update ${result.teamsAppId} --messaging-mode socket`)}`
+    );
   }
   logger.info('');
   printLinkBanner('Install in Teams', result.installLink);
@@ -430,6 +454,7 @@ async function renderAppCreateResult(
   if (!runOptions.suppressCredentialOutput) {
     outputCredentials(envPath, result.credentials, 'Credentials:');
   }
+  await completeRegistration(runOptions.suppressCredentialOutput ? undefined : envPath);
 
   if (result.secretSkipped) {
     logger.info(`\nSecret generation skipped. To create one later, run:`);
@@ -449,7 +474,7 @@ async function renderAppCreateResult(
         ],
       });
       if (action === 'done') break;
-      if (action === 'install') await openInBrowser(result.installLink);
+      if (action === 'install') await openInstallLink(result.installLink);
       if (action === 'portal') await openInBrowser(result.portalLink);
     }
   } catch (error) {
@@ -464,11 +489,20 @@ export const appCreateCommand = new Command('create')
   .option('--messaging-mode <mode>', '[OPTIONAL] How Teams delivers messages: socket or http')
   .option('--env <path>', '[OPTIONAL] Path to credentials file (.env or appsettings.json)')
   .option('--env-file <path>', '[OPTIONAL] Alias for --env')
-  .option('--no-secret', '[OPTIONAL] Skip client secret generation (for managed identity or federated credentials)')
+  .option(
+    '--no-secret',
+    '[OPTIONAL] Skip client secret generation (for managed identity or federated credentials)'
+  )
   .option('--azure', '[OPTIONAL] Create bot in Azure (requires az CLI)')
   .option('--teams-managed', '[OPTIONAL] Create bot managed by Teams (default)')
-  .option('--service-management-reference <id>', '[OPTIONAL] ServiceTree service ID for Microsoft Entra app attribution')
-  .option('--sign-in-audience <audience>', '[OPTIONAL] Microsoft Entra sign-in audience: myOrg or multipleOrgs')
+  .option(
+    '--service-management-reference <id>',
+    '[OPTIONAL] ServiceTree service ID for Microsoft Entra app attribution'
+  )
+  .option(
+    '--sign-in-audience <audience>',
+    '[OPTIONAL] Microsoft Entra sign-in audience: myOrg or multipleOrgs'
+  )
   .option('--subscription <id>', '[OPTIONAL] Azure subscription ID (defaults to az CLI default)')
   .option('--resource-group <name>', 'Azure resource group (required for --azure)')
   .option('--create-resource-group', "[OPTIONAL] Create the resource group if it doesn't exist")

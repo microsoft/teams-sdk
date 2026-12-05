@@ -17,6 +17,7 @@ import {
 import { getAccount, getTokenSilent, graphScopes, teamsDevPortalScopes } from '../../auth/index.js';
 import type { EnvValues } from '../../utils/env.js';
 import { CliError } from '../../utils/errors.js';
+import { withOperation, type Operation } from '../../telemetry/operations.js';
 
 export type AppCreateSignInAudience = 'AzureADMyOrg' | 'AzureADMultipleOrgs';
 
@@ -69,6 +70,18 @@ export async function createApp(
   input: AppCreateInput,
   progress?: AppCreateProgress
 ): Promise<AppCreateResult> {
+  return withOperation(
+    'app.register',
+    {},
+    (operation): Promise<AppCreateResult> => createAppCore(input, progress, operation)
+  );
+}
+
+async function createAppCore(
+  input: AppCreateInput,
+  progress: AppCreateProgress | undefined,
+  operation: Operation
+): Promise<AppCreateResult> {
   if (input.botLocation === 'azure' && !input.azureContext) {
     throw new CliError(
       'VALIDATION_MISSING',
@@ -99,11 +112,7 @@ export async function createApp(
   const tdpToken = await getTokenSilent(teamsDevPortalScopes);
   if (!tdpToken) {
     progress?.error('Failed to get TDP token');
-    throw new CliError(
-      'AUTH_TOKEN_FAILED',
-      'Failed to get TDP token.',
-      'Try `teams login` again.'
-    );
+    throw new CliError('AUTH_TOKEN_FAILED', 'Failed to get TDP token.', 'Try `teams login` again.');
   }
   progress?.success('Tokens acquired');
 
@@ -161,6 +170,7 @@ export async function createApp(
   progress?.start('Creating Teams app...');
   const importedApp = await importAppPackage(tdpToken, zipBuffer);
   const teamsAppId = importedApp.teamsAppId;
+  operation.link({ teamsAppId });
   progress?.success(`Created Teams app (${teamsAppId})`);
 
   progress?.start('Registering bot...');
@@ -169,6 +179,7 @@ export async function createApp(
       ? createTdpBotHandler(tdpToken)
       : createAzureBotHandler(input.azureContext!);
   await handler.createBot({ botId: clientId, name: input.name, endpoint: input.endpoint });
+  operation.link({ appId: clientId });
   progress?.success('Bot registered');
 
   let socketMode = false;
@@ -180,6 +191,7 @@ export async function createApp(
       socketMode = true;
       progress?.success('Socket mode enabled');
     } catch (error) {
+      operation.fail(error);
       socketModeError = error instanceof Error ? error.message : String(error);
       progress?.error('Failed to enable socket mode');
     }

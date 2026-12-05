@@ -5,6 +5,7 @@ import { pascalCase } from 'change-case';
 import { wrapAction } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
 import { listTemplates } from '../../../project/scaffold.js';
+import { withOperation } from '../../../telemetry/operations.js';
 import {
   createProjectFromTemplate,
   resolveProjectName,
@@ -72,7 +73,13 @@ export const projectNewCsharpCommand = new Command('csharp')
   .option('--json', '[OPTIONAL] Output as JSON')
   .action(
     wrapAction(async (rawName: string | undefined, options: ProjectNewCsOptions) => {
-      const name = await resolveProjectName(rawName, options.json);
-      await createCsharpProject(name, options);
+      await withOperation(
+        'project.create',
+        { language: 'csharp', template: options.template },
+        async () => {
+          const name = await resolveProjectName(rawName, options.json);
+          await createCsharpProject(name, options);
+        }
+      );
     })
   );

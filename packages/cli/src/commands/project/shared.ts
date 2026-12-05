@@ -14,6 +14,9 @@ import {
 import { runAppCreate, type AppCreateOutput } from '../app/create.js';
 import { type AgentUserCreateOutput, runAgentUserCreate } from '../agent/user/create.js';
 import { beforeTelemetryStart } from '../../telemetry/lifecycle.js';
+import { getTelemetry } from '../../telemetry/context.js';
+import { bindProjectAttempt } from '../../telemetry/projects.js';
+import { withOperation, type Operation } from '../../telemetry/operations.js';
 
 export interface ProjectNewOutput {
   name: string;
@@ -151,6 +154,24 @@ export async function createProjectFromTemplate(
   options: ProjectNewCommandOptions,
   strategy: ProjectLanguageStrategy
 ): Promise<ProjectNewOutput | undefined> {
+  return withOperation(
+    'project.create',
+    {
+      language: strategy.language,
+      template: options.template,
+    },
+    (operation): Promise<ProjectNewOutput | undefined> =>
+      createProjectFromTemplateCore(rawName, options, strategy, operation)
+  );
+}
+
+async function createProjectFromTemplateCore(
+  rawName: string,
+  options: ProjectNewCommandOptions,
+  strategy: ProjectLanguageStrategy,
+  operation: Operation
+): Promise<ProjectNewOutput | undefined> {
+  operation.setFields({ language: strategy.language, template: options.template });
   const name = strategy.normalizeProjectName(rawName);
 
   if (!strategy.templates.includes(options.template)) {
@@ -164,6 +185,7 @@ export async function createProjectFromTemplate(
   strategy.validateProjectName(name);
 
   const targetDir = path.join(process.cwd(), name);
+  await bindProjectAttempt(getTelemetry(), targetDir).catch(() => undefined);
   if (fs.existsSync(targetDir)) {
     throw new CliError('VALIDATION_CONFLICT', `"${name}" already exists.`);
   }
@@ -172,7 +194,10 @@ export async function createProjectFromTemplate(
     `Create ${strategy.displayName} app "${name}" using ${options.template} template?`,
     options.json
   );
-  if (!confirmed) return undefined;
+  if (!confirmed) {
+    operation.cancel();
+    return undefined;
+  }
 
   const credentialPath = credentialFilePath(strategy.language, targetDir, name);
   const credentialDisplay = credentialDisplayPath(strategy.language, name);
@@ -187,6 +212,8 @@ export async function createProjectFromTemplate(
     targetDir,
     envVars: Object.keys(envVars).length > 0 ? envVars : undefined,
   });
+  if (hasCredentials) operation.setFields({ source: 'supplied_credentials' });
+  await operation.finish('succeeded').catch(() => {});
 
   const output: ProjectNewOutput = {
     name,
