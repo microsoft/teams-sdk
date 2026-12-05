@@ -9,6 +9,7 @@ import { getCachedBot } from './bot-cache.js';
 import { logger } from '../utils/logger.js';
 import { openInBrowser, printLinkBanner } from '../utils/browser.js';
 import { createSilentSpinner } from '../utils/spinner.js';
+import { openInstallLink } from '../telemetry/install.js';
 
 export interface AppDetailData {
   appDetails: AppDetails;
@@ -74,7 +75,9 @@ export async function fetchAppDetail(
       const config = await getBotCommunicationConfiguration(token, botId);
       socketMode = config?.endpointConfiguration.supportsSocketMode ?? false;
     } catch (error) {
-      logger.debug(`Could not read messaging mode: ${error instanceof Error ? error.message : String(error)}`);
+      logger.debug(
+        `Could not read messaging mode: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
   }
 
@@ -129,7 +132,7 @@ export async function showAppDetail(
           ],
         });
         if (action === 'back') return;
-        if (action === 'install') await openInBrowser(installLink);
+        if (action === 'install') await openInstallLink(installLink);
         if (action === 'portal') await openInBrowser(portalLink);
       }
     } catch (error) {

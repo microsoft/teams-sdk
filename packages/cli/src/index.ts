@@ -15,11 +15,21 @@ import { logger, setVerbose } from './utils/logger.js';
 import { isInteractive, setAutoConfirm } from './utils/interactive.js';
 import { checkForUpdates } from './utils/update-check.js';
 import { createCommandTelemetry, type CommandTelemetry } from './telemetry/controller.js';
-import { prepareTelemetryExit, waitForTelemetryCancellation } from './telemetry/lifecycle.js';
+import {
+  onTelemetryReady,
+  prepareTelemetryExit,
+  waitForTelemetryCancellation,
+} from './telemetry/lifecycle.js';
+import { WORKFLOW_COLLECTION_APPROVED } from './telemetry/workflow-gate.js';
+import { observeWorkflowReady } from './telemetry/workflow.js';
 import pc from 'picocolors';
 
 let telemetry: CommandTelemetry | undefined;
 const entered = { time: new Date(), monotonic: performance.now() };
+let versionEligible = true;
+onTelemetryReady(
+  (tracker, scope): Promise<void> => observeWorkflowReady(tracker, scope, versionEligible)
+);
 
 interface RootOptions {
   verbose?: boolean;
@@ -76,6 +86,7 @@ program
     if (opts.yes) {
       setAutoConfirm(true);
     }
+    versionEligible = actionCommand.name() !== 'self-update';
     await telemetry?.beforeAction(actionCommand);
     if (
       !opts.disableAutoUpdate &&
@@ -110,7 +121,11 @@ const newRedirect = new Command('new')
 program.addCommand(newRedirect);
 
 async function main(): Promise<void> {
-  telemetry = await createCommandTelemetry({ version, start: entered });
+  telemetry = await createCommandTelemetry({
+    version,
+    start: entered,
+    workflowEnabled: WORKFLOW_COLLECTION_APPROVED,
+  });
   telemetry.bind(program);
   try {
     if (!handleJsonHelp(program, version)) await program.parseAsync();

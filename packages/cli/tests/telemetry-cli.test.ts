@@ -171,7 +171,13 @@ describe('telemetry dry-run preview', () => {
   ])('previews first use on %s without importing the SDK or writing state', async (_name, args) => {
     const test = await fixture();
     const result = run(test, args, { TEAMS_CLI_TELEMETRY_DEBUG: '1' });
-    const events = previews(result.stderr);
+    const rows = previews(result.stderr);
+    const version = rows.filter((event) => event.data.telemetryMarker === 'cli.version_change');
+    expect(version).toHaveLength(1);
+    expect(version[0].data.result).toBeUndefined();
+    expect(version[0].data.durationMs).toBeUndefined();
+    expect(rows).toHaveLength(3);
+    const events = rows.filter((event) => event.data.telemetryMarker === 'cli.first_use');
     expect(events).toHaveLength(2);
     expect(events.map((event) => event.data.result)).toEqual([
       'started',

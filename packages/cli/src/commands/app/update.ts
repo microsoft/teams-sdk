@@ -32,11 +32,21 @@ import { logger } from '../../utils/logger.js';
 import { pickApp } from '../../utils/app-picker.js';
 import { createSilentSpinner } from '../../utils/spinner.js';
 import { bumpPatchVersion, stableStringify } from '../../utils/version.js';
-import { MESSAGING_MODE_RESTART_HINT, parseMessagingMode, promptMessagingMode } from './messaging-mode.js';
+import {
+  MESSAGING_MODE_RESTART_HINT,
+  parseMessagingMode,
+  promptMessagingMode,
+} from './messaging-mode.js';
 import type { AppSummary, AppDetails } from '../../apps/types.js';
 import type { BotDetails } from '../../apps/tdp.js';
 import type { BotLocation } from '../../apps/bot-location.js';
 import type { BotScope } from '../../apps/manifest.js';
+import {
+  completeConfiguration,
+  configurationAction,
+  configurationStep,
+  noteConfigurationFailure,
+} from '../../telemetry/configuration.js';
 
 const VALID_SCOPES: BotScope[] = ['personal', 'team', 'groupChat', 'copilot'];
 
@@ -44,7 +54,10 @@ const VALID_SCOPES: BotScope[] = ['personal', 'team', 'groupChat', 'copilot'];
  * Build the partial AppDetails update for a scope change.
  * Keeps personal tabs and the `copilotAgents` block consistent with the selected scopes.
  */
-export function buildScopeUpdates(appDetails: AppDetails, newScopes: BotScope[]): Partial<AppDetails> {
+export function buildScopeUpdates(
+  appDetails: AppDetails,
+  newScopes: BotScope[]
+): Partial<AppDetails> {
   if (newScopes.length === 0) return {};
 
   let scopes = [...newScopes];
@@ -99,6 +112,18 @@ interface UpdateOptions {
   json?: boolean;
 }
 
+type UpdateAction = (appIdArg: string | undefined, options: UpdateOptions) => Promise<void>;
+
+function wrapUpdateAction(action: UpdateAction): UpdateAction {
+  return wrapAction(
+    configurationAction(
+      action,
+      (_appId, options): boolean =>
+        options.endpoint !== undefined || options.messagingMode !== undefined
+    )
+  );
+}
+
 interface AppUpdateOutput {
   teamsAppId: string;
   botId?: string;
@@ -147,7 +172,9 @@ async function updateTeamsManagedEndpoint(
     const domains = (appDetails.validDomains as string[]) ?? [];
     if (!domains.includes(domain)) {
       const domainSpinner = createSilentSpinner('Updating valid domains...').start();
-      const domainResult = await updateAppDetails(token, teamsAppId, { validDomains: [...domains, domain] });
+      const domainResult = await updateAppDetails(token, teamsAppId, {
+        validDomains: [...domains, domain],
+      });
       domainSpinner.success({ text: `Added ${domain} to valid domains` });
       logVersionBumpReinstallHint(domainResult);
     }
@@ -180,7 +207,9 @@ async function updateAzureEndpoint(
     const domains = (appDetails.validDomains as string[]) ?? [];
     if (!domains.includes(domain)) {
       const domainSpinner = createSilentSpinner('Updating valid domains...').start();
-      const domainResult = await updateAppDetails(token, teamsAppId, { validDomains: [...domains, domain] });
+      const domainResult = await updateAppDetails(token, teamsAppId, {
+        validDomains: [...domains, domain],
+      });
       domainSpinner.success({ text: `Added ${domain} to valid domains` });
       logVersionBumpReinstallHint(domainResult);
     }
@@ -192,7 +221,10 @@ async function updateAzureEndpoint(
  * Best-effort read of an Azure bot's endpoint. Returns undefined when it can't be determined
  * (az missing/not logged in, bot not found, or az error) so callers never require az for this.
  */
-async function tryGetAzureEndpoint(botId: string, silent: boolean): Promise<string | null | undefined> {
+async function tryGetAzureEndpoint(
+  botId: string,
+  silent: boolean
+): Promise<string | null | undefined> {
   try {
     if (!(await isAzInstalled()) || !(await isAzLoggedIn())) return undefined;
     const azContext = await discoverAzureBot(botId, silent);
@@ -249,7 +281,9 @@ export async function showUpdateMenu(app: AppSummary, token: string): Promise<vo
       const config = await getBotCommunicationConfiguration(token, botId);
       socketMode = config?.endpointConfiguration.supportsSocketMode ?? false;
     } catch (error) {
-      logger.debug(`Could not read messaging mode: ${error instanceof Error ? error.message : String(error)}`);
+      logger.debug(
+        `Could not read messaging mode: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
   }
 
@@ -288,90 +322,114 @@ export async function showUpdateMenu(app: AppSummary, token: string): Promise<vo
     }
 
     if (action === 'edit-messaging-mode') {
-      const botId = appDetails.bots![0].botId;
-      const mode = await promptMessagingMode(
-        socketMode === null ? undefined : socketMode ? 'socket' : 'http'
-      );
-      const enable = mode === 'socket';
+      await configurationStep(async (): Promise<void> => {
+        const botId = appDetails.bots![0].botId;
+        const mode = await promptMessagingMode(
+          socketMode === null ? undefined : socketMode ? 'socket' : 'http'
+        );
+        const enable = mode === 'socket';
 
-      let endpointChanged = false;
-      if (!enable && bot) {
-        const current = bot.messagingEndpoint ?? '';
-        const newEndpoint = (
-          await input({
-            message: current ? 'Messaging endpoint URL:' : 'Messaging endpoint URL (leave empty to skip):',
-            default: current || undefined,
-            prefill: 'editable',
-            validate: (value) => {
-              if (!value.trim()) return true;
-              return validateEndpoint(value.trim()) ?? true;
-            },
-          })
-        ).trim();
+        let endpointChanged = false;
+        if (!enable && bot) {
+          const current = bot.messagingEndpoint ?? '';
+          const newEndpoint = (
+            await input({
+              message: current
+                ? 'Messaging endpoint URL:'
+                : 'Messaging endpoint URL (leave empty to skip):',
+              default: current || undefined,
+              prefill: 'editable',
+              validate: (value) => {
+                if (!value.trim()) return true;
+                return validateEndpoint(value.trim()) ?? true;
+              },
+            })
+          ).trim();
 
-        if (newEndpoint && newEndpoint !== current) {
-          try {
-            bot = await updateTeamsManagedEndpoint(token, app.teamsAppId, appDetails, bot, newEndpoint);
-            endpointChanged = true;
-          } catch (error) {
-            logger.error(pc.red(error instanceof Error ? error.message : String(error)));
-            continue;
-          }
-        }
-        if (!bot.messagingEndpoint) {
-          logger.warn(pc.yellow('No messaging endpoint is set. Choose "Messaging mode" again to set one.'));
-        }
-      } else if (!enable && botLocation === 'azure') {
-        // Azure endpoints live in Azure, so az is only needed when the user enters a new one.
-        const newEndpoint = (
-          await input({
-            message: 'Messaging endpoint URL (leave empty to keep the current Azure endpoint):',
-            validate: (value) => {
-              if (!value.trim()) return true;
-              return validateEndpoint(value.trim()) ?? true;
-            },
-          })
-        ).trim();
-
-        if (newEndpoint) {
-          try {
-            if (!(await updateAzureEndpoint(token, app.teamsAppId, appDetails, botId, newEndpoint))) {
-              logger.error(pc.red('Could not find this bot in Azure.'));
-              continue;
+          if (newEndpoint && newEndpoint !== current) {
+            try {
+              bot = await updateTeamsManagedEndpoint(
+                token,
+                app.teamsAppId,
+                appDetails,
+                bot,
+                newEndpoint
+              );
+              endpointChanged = true;
+            } catch (error) {
+              await noteConfigurationFailure(error);
+              logger.error(pc.red(error instanceof Error ? error.message : String(error)));
+              return;
             }
-            endpointChanged = true;
-          } catch (error) {
-            // Endpoint must be saved before switching to HTTP; skip the mode change on failure.
-            logger.error(pc.red(error instanceof Error ? error.message : String(error)));
-            continue;
           }
-        } else {
-          const currentEndpoint = await tryGetAzureEndpoint(botId, false);
-          if (currentEndpoint === null || currentEndpoint === '') {
-            logger.warn(pc.yellow('No messaging endpoint is set. Choose "Messaging mode" again to set one.'));
+          if (!bot.messagingEndpoint) {
+            logger.warn(
+              pc.yellow('No messaging endpoint is set. Choose "Messaging mode" again to set one.')
+            );
+          }
+        } else if (!enable && botLocation === 'azure') {
+          // Azure endpoints live in Azure, so az is only needed when the user enters a new one.
+          const newEndpoint = (
+            await input({
+              message: 'Messaging endpoint URL (leave empty to keep the current Azure endpoint):',
+              validate: (value) => {
+                if (!value.trim()) return true;
+                return validateEndpoint(value.trim()) ?? true;
+              },
+            })
+          ).trim();
+
+          if (newEndpoint) {
+            try {
+              if (
+                !(await updateAzureEndpoint(token, app.teamsAppId, appDetails, botId, newEndpoint))
+              ) {
+                await noteConfigurationFailure(
+                  new CliError('NOT_FOUND_AZURE_BOT', 'Bot not found.')
+                );
+                logger.error(pc.red('Could not find this bot in Azure.'));
+                return;
+              }
+              endpointChanged = true;
+            } catch (error) {
+              await noteConfigurationFailure(error);
+              // Endpoint must be saved before switching to HTTP; skip the mode change on failure.
+              logger.error(pc.red(error instanceof Error ? error.message : String(error)));
+              return;
+            }
+          } else {
+            const currentEndpoint = await tryGetAzureEndpoint(botId, false);
+            if (currentEndpoint === null || currentEndpoint === '') {
+              logger.warn(
+                pc.yellow('No messaging endpoint is set. Choose "Messaging mode" again to set one.')
+              );
+            }
           }
         }
-      }
 
-      if (socketMode === enable) {
-        if (!endpointChanged) {
-          logger.info(pc.dim(`\nAlready using ${enable ? 'socket mode' : 'HTTP'}. No changes made.`));
+        if (socketMode === enable) {
+          if (!endpointChanged) {
+            logger.info(
+              pc.dim(`\nAlready using ${enable ? 'socket mode' : 'HTTP'}. No changes made.`)
+            );
+          }
+          return;
         }
-        continue;
-      }
 
-      const modeSpinner = createSilentSpinner(
-        enable ? 'Enabling socket mode...' : 'Switching to HTTP...'
-      ).start();
-      try {
-        await setSocketMode(token, botId, enable);
-        modeSpinner.success({ text: enable ? 'Socket mode enabled' : 'Switched to HTTP' });
-        logger.info(pc.yellow(MESSAGING_MODE_RESTART_HINT));
-        socketMode = enable;
-      } catch (error) {
-        modeSpinner.error({ text: 'Failed to update messaging mode' });
-        logger.error(pc.red(error instanceof Error ? error.message : String(error)));
-      }
+        const modeSpinner = createSilentSpinner(
+          enable ? 'Enabling socket mode...' : 'Switching to HTTP...'
+        ).start();
+        try {
+          await setSocketMode(token, botId, enable);
+          modeSpinner.success({ text: enable ? 'Socket mode enabled' : 'Switched to HTTP' });
+          logger.info(pc.yellow(MESSAGING_MODE_RESTART_HINT));
+          socketMode = enable;
+        } catch (error) {
+          await noteConfigurationFailure(error);
+          modeSpinner.error({ text: 'Failed to update messaging mode' });
+          logger.error(pc.red(error instanceof Error ? error.message : String(error)));
+        }
+      });
       continue;
     }
 
@@ -385,7 +443,11 @@ export async function showUpdateMenu(app: AppSummary, token: string): Promise<vo
           choices: [
             { name: 'Personal', value: 'personal', checked: currentScopes.includes('personal') },
             { name: 'Team', value: 'team', checked: currentScopes.includes('team') },
-            { name: 'Group Chat', value: 'groupChat', checked: currentScopes.includes('groupChat') },
+            {
+              name: 'Group Chat',
+              value: 'groupChat',
+              checked: currentScopes.includes('groupChat'),
+            },
             { name: 'Copilot', value: 'copilot', checked: currentScopes.includes('copilot') },
           ],
         });
@@ -406,7 +468,9 @@ export async function showUpdateMenu(app: AppSummary, token: string): Promise<vo
       const scopeUpdates = buildScopeUpdates(appDetails, newScopes);
       const scopeSpinner = createSilentSpinner('Updating scopes...').start();
       const result = await updateAppDetails(token, app.teamsAppId, scopeUpdates);
-      scopeSpinner.success({ text: `Scopes updated: ${(scopeUpdates.bots?.[0]?.scopes ?? []).join(', ')}` });
+      scopeSpinner.success({
+        text: `Scopes updated: ${(scopeUpdates.bots?.[0]?.scopes ?? []).join(', ')}`,
+      });
       logVersionBumpReinstallHint(result);
 
       // Refresh appDetails
@@ -444,7 +508,6 @@ export async function showUpdateMenu(app: AppSummary, token: string): Promise<vo
       }
       continue;
     }
-
   }
 }
 
@@ -453,7 +516,10 @@ export const appUpdateCommand = new Command('update')
   .argument('[appId]', 'App ID')
   .option('--endpoint <url>', '[OPTIONAL] Set the messaging endpoint URL')
   .option('--messaging-mode <mode>', '[OPTIONAL] Set how Teams delivers messages: socket or http')
-  .option('--scopes <scopes>', '[OPTIONAL] Set bot scopes (comma-separated: personal,team,groupChat,copilot)')
+  .option(
+    '--scopes <scopes>',
+    '[OPTIONAL] Set bot scopes (comma-separated: personal,team,groupChat,copilot)'
+  )
   .option('--name <name>', '[OPTIONAL] Set the app short name (max 30 chars)')
   .option('--long-name <name>', '[OPTIONAL] Set the app long name (max 100 chars)')
   .option('--short-description <desc>', '[OPTIONAL] Set the short description (max 80 chars)')
@@ -466,10 +532,13 @@ export const appUpdateCommand = new Command('update')
   .option('--color-icon <path>', '[OPTIONAL] Set the color icon (192x192 PNG)')
   .option('--outline-icon <path>', '[OPTIONAL] Set the outline icon (32x32 PNG)')
   .option('--web-app-info-id <id>', '[OPTIONAL] Set the webApplicationInfo client ID')
-  .option('--web-app-info-resource <uri>', '[OPTIONAL] Set the webApplicationInfo resource URI (max 100 chars)')
+  .option(
+    '--web-app-info-resource <uri>',
+    '[OPTIONAL] Set the webApplicationInfo resource URI (max 100 chars)'
+  )
   .option('--json', '[OPTIONAL] Output as JSON')
   .action(
-    wrapAction(async (appIdArg: string | undefined, options: UpdateOptions) => {
+    wrapUpdateAction(async (appIdArg: string | undefined, options: UpdateOptions) => {
       const silent = !!options.json;
 
       // Check if any mutation flags were provided
@@ -703,7 +772,12 @@ export const appUpdateCommand = new Command('update')
         if (domain && !domains.includes(domain)) {
           const domainSpinner = createSilentSpinner('Updating valid domains...', silent).start();
           endpointValidDomains = [...domains, domain];
-          await updateAppDetails(token, appId, { validDomains: endpointValidDomains }, { autoBumpVersion: false });
+          await updateAppDetails(
+            token,
+            appId,
+            { validDomains: endpointValidDomains },
+            { autoBumpVersion: false }
+          );
           domainSpinner.success({ text: `Added ${domain} to valid domains` });
         }
 
@@ -731,6 +805,8 @@ export const appUpdateCommand = new Command('update')
         endpointBotId ??= modeBotId;
       }
 
+      await completeConfiguration();
+
       // --- Scopes ---
       if (options.scopes !== undefined) {
         if (!app.bots || app.bots.length === 0) {
@@ -738,19 +814,23 @@ export const appUpdateCommand = new Command('update')
         }
 
         const parsed = options.scopes.split(/[\s,]+/).filter(Boolean) as BotScope[];
-        const currentDetails = detailsBefore ?? await fetchAppDetailsV2(token, appId);
+        const currentDetails = detailsBefore ?? (await fetchAppDetailsV2(token, appId));
         const scopeUpdates = buildScopeUpdates(currentDetails, parsed);
         const spinner = createSilentSpinner('Updating scopes...', silent).start();
         await updateAppDetails(token, appId, scopeUpdates, { autoBumpVersion: false });
-        spinner.success({ text: `Scopes updated: ${(scopeUpdates.bots?.[0]?.scopes ?? []).join(', ')}` });
+        spinner.success({
+          text: `Scopes updated: ${(scopeUpdates.bots?.[0]?.scopes ?? []).join(', ')}`,
+        });
         allUpdates.scopes = scopeUpdates.bots?.[0]?.scopes as string[];
       }
 
       // --- Basic info fields (validation already done upfront) ---
       if (options.name !== undefined) allUpdates.shortName = options.name;
       if (options.longName !== undefined) allUpdates.longName = options.longName;
-      if (options.shortDescription !== undefined) allUpdates.shortDescription = options.shortDescription;
-      if (options.longDescription !== undefined) allUpdates.longDescription = options.longDescription;
+      if (options.shortDescription !== undefined)
+        allUpdates.shortDescription = options.shortDescription;
+      if (options.longDescription !== undefined)
+        allUpdates.longDescription = options.longDescription;
       if (options.version !== undefined) allUpdates.version = options.version;
       if (options.developer !== undefined) allUpdates.developerName = options.developer;
       if (options.website !== undefined) allUpdates.websiteUrl = options.website;
@@ -766,7 +846,14 @@ export const appUpdateCommand = new Command('update')
       }
 
       // Apply basic info updates (endpoint and icons use separate API calls)
-      const { endpoint: _ep, socketMode: _sm, scopes: _sc, colorIcon: _ci, outlineIcon: _oi, ...basicInfoUpdates } = allUpdates;
+      const {
+        endpoint: _ep,
+        socketMode: _sm,
+        scopes: _sc,
+        colorIcon: _ci,
+        outlineIcon: _oi,
+        ...basicInfoUpdates
+      } = allUpdates;
       if (Object.keys(basicInfoUpdates).length > 0) {
         const spinner = createSilentSpinner('Updating app details...', silent).start();
         await updateAppDetails(token, appId, basicInfoUpdates, { autoBumpVersion: false });
@@ -786,14 +873,18 @@ export const appUpdateCommand = new Command('update')
       // --- Icons ---
       if (colorIconData) {
         const spinner = createSilentSpinner('Uploading color icon...', silent).start();
-        await uploadIcon(token, appId, 'color', colorIconData.base64, { autoBumpVersion: false });
+        await uploadIcon(token, appId, 'color', colorIconData.base64, {
+          autoBumpVersion: false,
+        });
         spinner.success({ text: 'Color icon uploaded' });
         allUpdates.colorIcon = true;
       }
 
       if (outlineIconData) {
         const spinner = createSilentSpinner('Uploading outline icon...', silent).start();
-        await uploadIcon(token, appId, 'outline', outlineIconData.base64, { autoBumpVersion: false });
+        await uploadIcon(token, appId, 'outline', outlineIconData.base64, {
+          autoBumpVersion: false,
+        });
         spinner.success({ text: 'Outline icon uploaded' });
         allUpdates.outlineIcon = true;
       }

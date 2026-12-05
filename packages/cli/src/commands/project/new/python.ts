@@ -3,6 +3,7 @@ import pc from 'picocolors';
 import { wrapAction } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
 import { listTemplates } from '../../../project/scaffold.js';
+import { withOperation } from '../../../telemetry/operations.js';
 import {
   createProjectFromTemplate,
   normalizePackageName,
@@ -52,7 +53,13 @@ export const projectNewPythonCommand = new Command('python')
   .option('--json', '[OPTIONAL] Output as JSON')
   .action(
     wrapAction(async (rawName: string | undefined, options: ProjectNewPyOptions) => {
-      const name = await resolveProjectName(rawName, options.json);
-      await createPythonProject(name, options);
+      await withOperation(
+        'project.create',
+        { language: 'python', template: options.template },
+        async () => {
+          const name = await resolveProjectName(rawName, options.json);
+          await createPythonProject(name, options);
+        }
+      );
     })
   );

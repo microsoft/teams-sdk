@@ -3,6 +3,7 @@ import { Command } from 'commander';
 import { wrapAction, CliError } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
 import { listTemplates } from '../../../project/scaffold.js';
+import { withOperation } from '../../../telemetry/operations.js';
 import {
   createProjectFromTemplate,
   normalizePackageName,
@@ -58,7 +59,13 @@ export const projectNewTypescriptCommand = new Command('typescript')
   .option('--json', '[OPTIONAL] Output as JSON')
   .action(
     wrapAction(async (rawName: string | undefined, options: ProjectNewTsOptions) => {
-      const name = await resolveProjectName(rawName, options.json);
-      await createTypescriptProject(name, options);
+      await withOperation(
+        'project.create',
+        { language: 'typescript', template: options.template },
+        async () => {
+          const name = await resolveProjectName(rawName, options.json);
+          await createTypescriptProject(name, options);
+        }
+      );
     })
   );
