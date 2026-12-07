@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stripVTControlCharacters } from 'node:util';
 import type { AccountInfo } from '@azure/msal-node';
 import { checkAndDisplayEnvironment } from '../src/utils/environment.js';
 
@@ -59,7 +60,8 @@ describe('environment sideloading checks', () => {
     expect(result.tdp).toEqual({ connected: true, sideloading: { tenant, user } });
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls[0][0]).toBe(`${baseUrl}/v1.0/users/me`);
-    expect(mocks.info).toHaveBeenCalledWith(expect.stringContaining(`Sideloading: ${text}`));
+    const messages = mocks.info.mock.calls.map(([message]) => stripVTControlCharacters(String(message)));
+    expect(messages).toEqual(expect.arrayContaining([expect.stringContaining(`Sideloading: ${text}`)]));
   });
 
   it('keeps unavailable policy unknown while retaining the tenant result', async () => {
