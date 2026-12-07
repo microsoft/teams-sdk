@@ -247,6 +247,100 @@ describe('app definition workflows', () => {
     });
   });
 
+  describe('partial icon uploads', () => {
+    function rejectUpload(type: 'color' | 'outline', rejectVersion = false): void {
+      const respond = fetchMock.getMockImplementation();
+      if (!respond) throw new Error('Expected HTTP fixture.');
+      fetchMock.mockImplementation(async (url, init) => {
+        if (String(url).endsWith(`/assets/${type}`)) {
+          return Response.json({ errorMessage: `${type} upload denied` }, { status: 403 });
+        }
+        if (rejectVersion && init?.method === 'PATCH') {
+          operations = JSON.parse(String(init.body));
+          return Response.json({ errorMessage: 'Version conflict' }, { status: 412 });
+        }
+        return respond(url, init);
+      });
+    }
+
+    async function run(interactive: boolean, version?: string): Promise<void> {
+      if (!interactive) {
+        await appUpdateCommand.parseAsync([
+          'resource-id', '--name', 'Pending name', '--scopes', 'team',
+          '--color-icon', 'color.png', '--outline-icon', 'outline.png', '--json',
+          ...(version ? ['--version', version] : []),
+        ], { from: 'user' });
+        return;
+      }
+      const app = profile();
+      app.appProfile.appDetails.applicationManifest.bots = [];
+      fetchMock.mockResolvedValueOnce(Response.json(app));
+      mocks.select.mockResolvedValueOnce('edit-icons');
+      mocks.input.mockResolvedValueOnce('color.png').mockResolvedValueOnce('outline.png');
+      const { showUpdateMenu } = await import('../src/commands/app/update.js');
+      await showUpdateMenu({ teamsAppId: 'resource-id' }, 'app-token');
+    }
+
+    it.each([false, true])('bumps only the version after color succeeds and outline fails (interactive: %s)', async interactive => {
+      rejectUpload('outline');
+      const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit'); });
+      try {
+        await expect(run(interactive)).rejects.toThrow(interactive ? 'outline upload denied' : 'exit');
+        expect(operations).toEqual([
+          { op: 'replace', path: '/applicationManifest/version', value: '1.0.1' },
+        ]);
+        if (!interactive) {
+          expect(mocks.outputJson).toHaveBeenCalledExactlyOnceWith({
+            ok: false, error: {
+              code: 'API_ERROR', message: expect.stringContaining('outline upload denied'),
+            },
+          });
+        }
+      } finally { exit.mockRestore(); }
+    });
+
+    it.each([false, true])('reports both failures if version finalization also fails (interactive: %s)', async interactive => {
+      rejectUpload('outline', true);
+      const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit'); });
+      try {
+        const request = run(interactive);
+        if (interactive) {
+          await expect(request).rejects.toMatchObject({
+            message: expect.stringContaining('outline upload denied'),
+            suggestion: expect.stringContaining('Version conflict'),
+          });
+        } else {
+          await expect(request).rejects.toThrow('exit');
+          expect(mocks.outputJson).toHaveBeenCalledWith({
+            ok: false, error: {
+              code: 'API_ERROR', message: expect.stringContaining('outline upload denied'),
+              suggestion: expect.stringContaining('Version conflict'),
+            },
+          });
+        }
+        expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1);
+      } finally { exit.mockRestore(); }
+    });
+
+    it('does not finalize or upload outline if color fails first', async () => {
+      rejectUpload('color');
+      await expect(run(true)).rejects.toThrow('color upload denied');
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/assets/outline'))).toBe(false);
+    });
+
+    it('uses the requested explicit version without applying pending name/scope edits', async () => {
+      rejectUpload('outline');
+      const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit'); });
+      try {
+        await expect(run(false, '2.0.0')).rejects.toThrow('exit');
+        expect(operations).toEqual([
+          { op: 'replace', path: '/applicationManifest/version', value: '2.0.0' },
+        ]);
+      } finally { exit.mockRestore(); }
+    });
+  });
+
   it('reports a conflict without printing success or falling back to an old write', async () => {
     fetchMock.mockImplementation(async (_url, init) => init?.method === 'PATCH'
       ? Response.json({ errorMessage: 'The app changed' }, { status: 412 })

@@ -85,6 +85,26 @@ interface AppUpdateOutput {
   };
 }
 
+async function finalizeColorUpload(
+  token: string,
+  appId: string,
+  uploadError: unknown,
+  version?: string
+): Promise<void> {
+  try {
+    await updateAppDefinition(token, appId,
+      () => version !== undefined ? { version } : {}, { assetsChanged: true });
+  } catch (versionError) {
+    const detail = versionError instanceof Error ? versionError.message : String(versionError);
+    throw new CliError(
+      uploadError instanceof CliError ? uploadError.code : 'API_ERROR',
+      uploadError instanceof Error ? uploadError.message : String(uploadError),
+      `The color icon was uploaded, but version finalization also failed: ${detail}`,
+      uploadError instanceof CliError ? uploadError.statusCode : undefined
+    );
+  }
+}
+
 async function addEndpointDomain(token: string, teamsAppId: string, endpoint: string): Promise<void> {
   const domain = extractDomain(endpoint);
   if (!domain) return;
@@ -378,7 +398,13 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
       }
       if (outline) {
         const iconSpinner = createSilentSpinner('Uploading outline icon...').start();
-        await uploadIcon(token, app.teamsAppId, 'outline', outline.buffer);
+        try {
+          await uploadIcon(token, app.teamsAppId, 'outline', outline.buffer);
+        } catch (error) {
+          iconSpinner.error({ text: 'Outline icon upload failed' });
+          if (color) await finalizeColorUpload(token, app.teamsAppId, error);
+          throw error;
+        }
         iconSpinner.success({ text: 'Outline icon uploaded' });
       }
       if (color || outline) {
@@ -690,7 +716,13 @@ export const appUpdateCommand = new Command('update')
       }
       if (outlineIconData) {
         const spinner = createSilentSpinner('Uploading outline icon...', silent).start();
-        await uploadIcon(token, appId, 'outline', outlineIconData.buffer);
+        try {
+          await uploadIcon(token, appId, 'outline', outlineIconData.buffer);
+        } catch (error) {
+          spinner.error({ text: 'Outline icon upload failed' });
+          if (colorIconData) await finalizeColorUpload(token, appId, error, options.version);
+          throw error;
+        }
         spinner.success({ text: 'Outline icon uploaded' });
         allUpdates.outlineIcon = true;
       }
