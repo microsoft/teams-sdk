@@ -25,8 +25,8 @@ jobs:
       dotnet: ${{ steps.filter.outputs.dotnet }}
       python: ${{ steps.filter.outputs.python }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
         id: filter
         with:
           filters: |
@@ -62,7 +62,7 @@ jobs:
       - name: Test
         run: yarn test:nyc:report
       - name: Coveralls
-        uses: coverallsapp/github-action@v2.2.3
+        uses: coverallsapp/github-action@3dfc5567390f6fa9267c0ee9c251e4c8c3f18949 # v2.2.3
         with:
           flag-name: javascript
           parallel: true
@@ -100,7 +100,7 @@ jobs:
           reporttypes: "HtmlInline;lcov"
           toolpath: ${{ env.SOLUTION_DIR }}report-generator-tool
       - name: Coveralls
-        uses: coverallsapp/github-action@v2.2.3
+        uses: coverallsapp/github-action@3dfc5567390f6fa9267c0ee9c251e4c8c3f18949 # v2.2.3
         with:
           flag-name: dotnet
           parallel: true
@@ -113,7 +113,7 @@ jobs:
 
   python:
     name: Python
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: main
     env:
       python-version: 3.9
@@ -140,7 +140,7 @@ jobs:
         run: |
           poetry run test
       - name: Coveralls
-        uses: coverallsapp/github-action@v2.2.3
+        uses: coverallsapp/github-action@3dfc5567390f6fa9267c0ee9c251e4c8c3f18949 # v2.2.3
         with:
           flag-name: python
           parallel: true
@@ -153,7 +153,7 @@ jobs:
     environment: main
     steps:
       - name: Coveralls Finished
-        uses: coverallsapp/github-action@v2
+        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
         with:
           parallel-finished: true
           carryforward: "javascript,dotnet,python"
