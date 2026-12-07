@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface RecordedCall {
   url: string;
@@ -24,7 +24,7 @@ vi.mock('../src/utils/http.js', () => ({
   }),
 }));
 
-import { createAadAppViaTdp } from '../src/apps/tdp.js';
+import { createAadAppViaTdp, setAgentBlueprintBackendConfiguration, clearAgentBlueprintBackendConfiguration } from '../src/apps/tdp.js';
 import { apiFetch } from '../src/utils/http.js';
 
 describe('createAadAppViaTdp', () => {
@@ -88,6 +88,57 @@ describe('createAadAppViaTdp', () => {
     expect(apiFetch).toHaveBeenCalledWith(
       'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/aadapplications',
       expect.objectContaining({ method: 'POST' })
+    );
+  });
+});
+
+describe('agent blueprint backend configuration routing', () => {
+  const originalEnv = process.env.TEAMS_AU_DEV;
+
+  beforeEach(() => {
+    calls.length = 0;
+    vi.clearAllMocks();
+    delete process.env.TEAMS_AU_DEV;
+  });
+
+  afterEach(() => {
+    if (originalEnv === undefined) {
+      delete process.env.TEAMS_AU_DEV;
+    } else {
+      process.env.TEAMS_AU_DEV = originalEnv;
+    }
+  });
+
+  it('targets production by default', async () => {
+    await setAgentBlueprintBackendConfiguration('token', 'bp-id', 'https://example.com/api/messages');
+
+    expect(calls[0]!.url).toBe(
+      'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/agentblueprints/bp-id/backendConfiguration'
+    );
+  });
+
+  it('targets dev-int when TEAMS_AU_DEV=1, without affecting other TDP calls', async () => {
+    process.env.TEAMS_AU_DEV = '1';
+    await setAgentBlueprintBackendConfiguration('token', 'bp-id', 'https://example.com/api/messages');
+
+    expect(calls[0]!.url).toBe(
+      'https://dev-int.teams.microsoft.com/cosmictestamer/v1.0/agentblueprints/bp-id/backendConfiguration'
+    );
+
+    delete process.env.TEAMS_AU_DEV;
+    await createAadAppViaTdp('t', 'My Bot', {
+      serviceManagementReference: undefined,
+      signInAudience: 'AzureADMultipleOrgs',
+    });
+    expect(calls[1]!.url).toBe('https://dev.teams.microsoft.com/cosmicprodamer/v1.0/aadapplications');
+  });
+
+  it('clear also targets dev-int when TEAMS_AU_DEV=1', async () => {
+    process.env.TEAMS_AU_DEV = '1';
+    await clearAgentBlueprintBackendConfiguration('token', 'bp-id');
+
+    expect(calls[0]!.url).toBe(
+      'https://dev-int.teams.microsoft.com/cosmictestamer/v1.0/agentblueprints/bp-id/backendConfiguration'
     );
   });
 });
