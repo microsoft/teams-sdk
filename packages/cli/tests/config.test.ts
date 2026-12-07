@@ -48,7 +48,41 @@ describe('CLI configuration', () => {
     });
   });
 
-  it.each(['{invalid', '[]', 'null', '{"default-bot-location":123}'])('does not overwrite invalid configuration: %s', async text => {
+  it('persists all Agent 365 defaults alongside bot preferences across reloads', async () => {
+    const settings = {
+      'default-bot-location': 'azure',
+      'agent-default-usage-location': 'US',
+      'agent-default-license': 'TEST_SKU',
+      'agent-default-permissions': 'Mail.ReadWrite,Chat.ReadWrite',
+    };
+    for (const [key, value] of Object.entries(settings)) {
+      expect(config.validateConfig(key, value)).toBeUndefined();
+      await config.setConfig(key, value);
+    }
+    vi.resetModules();
+    config = await import('../src/utils/config.js');
+    for (const [key, value] of Object.entries(settings)) {
+      expect(await config.getConfig(key)).toBe(value);
+    }
+    expect(JSON.parse(await readFile(join(directory, 'config.json'), 'utf8'))).toEqual(settings);
+    expect(await readdir(directory)).toEqual(['config.json']);
+  });
+
+  it.each([
+    ['agent-default-usage-location', 'USA'],
+    ['agent-default-license', ''],
+    ['agent-default-permissions', '   '],
+  ])('retains the validator for %s when writing settings', async (key, value) => {
+    expect(config.validateConfig(key, value)).toEqual(expect.any(String));
+    await expect(config.setConfig(key, value)).rejects.toMatchObject({ code: 'VALIDATION_FORMAT' });
+    expect(await readdir(directory)).toEqual([]);
+  });
+
+  it.each([
+    '{invalid', '[]', 'null', '{"default-bot-location":123}',
+    '{"agent-default-usage-location":123}', '{"agent-default-license":false}',
+    '{"agent-default-permissions":[]}',
+  ])('does not overwrite invalid configuration: %s', async text => {
     await writeFile(join(directory, 'config.json'), text);
     await expect(config.getConfig('default-bot-location')).rejects.toMatchObject({ code: 'API_ERROR' });
     await expect(config.setConfig('default-bot-location', 'tm')).rejects.toMatchObject({ code: 'API_ERROR' });
