@@ -67,7 +67,7 @@ For local development, create a **persistent tunnel** that keeps the same URL ac
 
 **Install devtunnels (if not already installed):**
 
-Fetch the [official dev tunnels guide](https://learn.microsoft.com/en-us/azure/developer/dev-tunnels/get-started) with the Learn MCP server's `microsoft_docs_fetch` tool. Follow the [documentation workflow](../SKILL.md#microsoft-learn-documentation) if Learn MCP is unavailable.
+Fetch the [official dev tunnels guide](https://learn.microsoft.com/azure/developer/dev-tunnels/get-started) with the Learn MCP server's `microsoft_docs_fetch` tool. Follow the [documentation workflow](../SKILL.md#microsoft-learn-documentation) if Learn MCP is unavailable.
 
 **Create a persistent tunnel (one-time setup):**
 

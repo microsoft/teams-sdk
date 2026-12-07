@@ -14,7 +14,7 @@ Common errors and solutions for Teams bot infrastructure.
 
 1. Contact your tenant administrator
 2. Request they enable custom app upload
-3. Fetch the [custom app upload documentation](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/prepare-your-o365-tenant#enable-custom-teams-apps-and-configure-custom-app-upload-settings) with the Learn MCP server's `microsoft_docs_fetch` tool. Follow the [documentation workflow](../SKILL.md#microsoft-learn-documentation) if Learn MCP is unavailable.
+3. Fetch the [custom app upload documentation](https://learn.microsoft.com/microsoftteams/platform/concepts/build-and-test/prepare-your-o365-tenant#enable-custom-teams-apps-and-configure-custom-app-upload-settings) with the Learn MCP server's `microsoft_docs_fetch` tool. Follow the [documentation workflow](../SKILL.md#microsoft-learn-documentation) if Learn MCP is unavailable.
 
 **Admin steps:** Admin must enable "Allow interaction with custom apps" in Teams admin center.
 
