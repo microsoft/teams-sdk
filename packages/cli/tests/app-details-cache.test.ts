@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchAppDetail } from '../src/apps/home.js';
 import { invalidateAppDetails } from '../src/apps/app-details-cache.js';
-import type { OrbitAppResponse } from '../src/apps/orbit-types.js';
+import type { AppProfileResponse } from '../src/apps/types.js';
 
 vi.mock('../src/utils/spinner.js', () => ({
   createSilentSpinner: () => ({ start() { return this; }, stop: vi.fn() }),
@@ -10,7 +10,7 @@ vi.mock('../src/utils/spinner.js', () => ({
 describe('displayed app details cache', () => {
   const fetchMock = vi.fn<typeof fetch>();
   const app = { teamsAppId: 'resource-id' };
-  const response: OrbitAppResponse = {
+  const response: AppProfileResponse = {
     appId: 'resource-id',
     appProfile: { appDetails: { applicationManifest: {
       id: 'manifest-id', name: { short: 'Example' }, version: '1.0.0',

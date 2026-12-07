@@ -20,7 +20,7 @@ import { outputJson } from '../../utils/json-output.js';
 import { pickApp } from '../../utils/app-picker.js';
 import { logger } from '../../utils/logger.js';
 import { createSilentSpinner } from '../../utils/spinner.js';
-import { fetchOrbitApp, toAppDetails } from '../../apps/orbit-api.js';
+import { fetchAppProfile, toAppDetails } from '../../apps/api.js';
 
 type CheckStatus = 'pass' | 'fail' | 'warn' | 'info';
 
@@ -730,7 +730,7 @@ async function runDoctor(appIdArg: string | undefined, json?: boolean): Promise<
 
   let details: AppDetails;
   try {
-    details = toAppDetails((await fetchOrbitApp(tdpToken, appId)).app);
+    details = toAppDetails((await fetchAppProfile(tdpToken, appId)).app);
   } catch (e) {
     spinner.error({ text: 'Failed to fetch app details' });
     if (e instanceof CliError) throw e;

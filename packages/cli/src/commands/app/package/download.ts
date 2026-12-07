@@ -3,7 +3,7 @@ import pc from 'picocolors';
 import { writeFile } from 'node:fs/promises';
 import { createSpinner } from 'nanospinner';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../../../auth/index.js';
-import { downloadOrbitAppPackage, fetchOrbitApp } from '../../../apps/orbit-api.js';
+import { downloadAppPackage, fetchAppProfile } from '../../../apps/api.js';
 import { pickApp } from '../../../utils/app-picker.js';
 import { CliError, wrapAction } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
@@ -40,13 +40,13 @@ export const packageDownloadCommand = new Command('download')
 
       let outputPath: string = options.output;
       if (!outputPath) {
-        const { app } = await fetchOrbitApp(token, appId);
+        const { app } = await fetchAppProfile(token, appId);
         const manifest = app.appProfile.appDetails.applicationManifest;
         outputPath = `${(manifest.name?.short || manifest.id).replace(/\s+/g, '-')}.zip`;
       }
 
       const spinner = createSpinner('Downloading package...').start();
-      const packageBuffer = await downloadOrbitAppPackage(token, appId);
+      const packageBuffer = await downloadAppPackage(token, appId);
       spinner.stop();
 
       await writeFile(outputPath, packageBuffer);

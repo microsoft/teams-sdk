@@ -1,8 +1,6 @@
-import type { UpdateAppDetailsResult } from '../../../apps/api.js';
-import { fetchOrbitApp, updateOrbitApp } from '../../../apps/orbit-api.js';
+import { fetchAppProfile, updateAppDefinition, type UpdateAppDetailsResult } from '../../../apps/api.js';
 import { toDefinitionResult } from '../../../apps/definition.js';
-import type { OrbitApplicationManifest, OrbitManifestUpdates } from '../../../apps/orbit-types.js';
-import type { RscPermissionEntry } from '../../../apps/types.js';
+import type { ApplicationManifest, ManifestUpdates, RscPermissionEntry } from '../../../apps/types.js';
 import { findPermission } from '../../../apps/rsc-catalog.js';
 import { CliError } from '../../../utils/errors.js';
 
@@ -65,7 +63,7 @@ export async function listRscPermissions(
   token: string,
   teamsAppId: string
 ): Promise<RscPermissionEntry[]> {
-  const { app } = await fetchOrbitApp(token, teamsAppId);
+  const { app } = await fetchAppProfile(token, teamsAppId);
   return app.appProfile.appDetails.applicationManifest.authorization?.permissions?.resourceSpecific ?? [];
 }
 
@@ -73,9 +71,9 @@ export async function listRscPermissions(
  * RSC permissions require webApplicationInfo.id in the manifest.
  */
 function buildAuthorizationUpdate(
-  manifest: OrbitApplicationManifest,
+  manifest: ApplicationManifest,
   newResourceSpecific: RscPermissionEntry[]
-): OrbitManifestUpdates {
+): ManifestUpdates {
   return {
     authorization: {
       permissions: { resourceSpecific: newResourceSpecific.map(permission => ({ ...permission })) },
@@ -100,7 +98,7 @@ export async function addRscPermissions(
 }> {
   const added: RscPermissionEntry[] = [];
   const skipped: RscPermissionEntry[] = [];
-  const result = await updateOrbitApp(token, teamsAppId, manifest => {
+  const result = await updateAppDefinition(token, teamsAppId, manifest => {
     const current = manifest.authorization?.permissions?.resourceSpecific ?? [];
     const existingKeys = new Set(current.map(permKey));
     for (const perm of permissions) {
@@ -129,7 +127,7 @@ export async function removeRscPermissions(
 ): Promise<{ removed: string[]; notFound: string[]; updateResult?: UpdateAppDetailsResult }> {
   const removed: string[] = [];
   const notFound: string[] = [];
-  const result = await updateOrbitApp(token, teamsAppId, manifest => {
+  const result = await updateAppDefinition(token, teamsAppId, manifest => {
     const current = manifest.authorization?.permissions?.resourceSpecific ?? [];
     const currentNames = new Set(current.map(p => p.name));
     for (const name of permissionNames) {
@@ -156,7 +154,7 @@ export async function setRscPermissions(
   options?: { catalogOnly?: boolean }
 ): Promise<SetRscPermissionsResult> {
   let diff: RscDiffResult = { added: [], removed: [], unchanged: [], final: [] };
-  const result = await updateOrbitApp(token, teamsAppId, manifest => {
+  const result = await updateAppDefinition(token, teamsAppId, manifest => {
     const current = manifest.authorization?.permissions?.resourceSpecific ?? [];
     if (options?.catalogOnly) {
       const dropped = current.filter(permission => findPermission(permission.name) === null);

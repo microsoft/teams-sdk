@@ -2,7 +2,7 @@ import { search } from '@inquirer/prompts';
 import pc from 'picocolors';
 import { createSilentSpinner } from './spinner.js';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../auth/index.js';
-import { fetchOrbitApps, toAppSummary } from '../apps/orbit-api.js';
+import { fetchApps, toAppSummary } from '../apps/api.js';
 import type { AppSummary } from '../apps/types.js';
 import { isInteractive } from './interactive.js';
 import { CliError } from './errors.js';
@@ -40,7 +40,7 @@ export async function pickApp(): Promise<PickAppResult> {
   const spinner = createSilentSpinner('Fetching apps...').start();
   let apps: AppSummary[];
   try {
-    apps = (await fetchOrbitApps(token)).apps.map(toAppSummary);
+    apps = (await fetchApps(token)).apps.map(toAppSummary);
     spinner.stop();
   } catch (error) {
     spinner.error({ text: 'Failed to fetch apps' });

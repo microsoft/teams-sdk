@@ -1,6 +1,6 @@
 import AdmZip from 'adm-zip';
 import { getProperty, hasProperty } from 'dot-prop';
-import { downloadOrbitAppPackage, uploadManifestFromPackage } from './orbit-api.js';
+import { downloadAppPackage, uploadManifestFromPackage } from './api.js';
 import {
   formatManifestValidationIssues,
   validateTeamsManifestSchema,
@@ -65,7 +65,7 @@ async function downloadManifestPackage(
   token: string,
   teamsAppId: string
 ): Promise<DownloadedManifestPackage> {
-  const packageBuffer = await downloadOrbitAppPackage(token, teamsAppId);
+  const packageBuffer = await downloadAppPackage(token, teamsAppId);
   return { manifest: readManifestJsonFromPackage(packageBuffer), packageBuffer };
 }
 

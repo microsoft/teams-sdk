@@ -8,7 +8,7 @@ import {
   validateAppMetadata,
   type TeamsManifest,
 } from '../../../apps/index.js';
-import { downloadOrbitAppPackage, uploadManifest, uploadManifestFromPackage } from '../../../apps/orbit-api.js';
+import { downloadAppPackage, uploadManifest, uploadManifestFromPackage } from '../../../apps/api.js';
 import {
   formatManifestValidationIssues,
   validateTeamsManifestSchema,
@@ -37,7 +37,7 @@ export async function downloadManifest(
 
   let manifestJson: unknown;
   try {
-    const packageBuffer = await downloadOrbitAppPackage(token, appId);
+    const packageBuffer = await downloadAppPackage(token, appId);
     const zip = new AdmZip(packageBuffer);
     const manifestEntry = zip.getEntry('manifest.json');
 
@@ -157,7 +157,7 @@ export async function uploadManifestFromFile(
   let packageBuffer: Buffer | undefined;
   if (autoBumpVersion && manifest.version) {
     try {
-      packageBuffer = await downloadOrbitAppPackage(token, teamsAppId);
+      packageBuffer = await downloadAppPackage(token, teamsAppId);
       const zip = new AdmZip(packageBuffer);
       const serverEntry = zip.getEntry('manifest.json');
 

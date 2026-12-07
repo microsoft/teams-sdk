@@ -31,7 +31,7 @@ import type { AppSummary, AppDetails } from '../../apps/types.js';
 import type { BotDetails } from '../../apps/tdp.js';
 import type { BotLocation } from '../../apps/bot-location.js';
 import type { BotScope } from '../../apps/manifest.js';
-import { fetchOrbitApp, toAppDetails, updateOrbitApp, uploadOrbitIcon } from '../../apps/orbit-api.js';
+import { fetchAppProfile, toAppDetails, updateAppDefinition, uploadIcon } from '../../apps/api.js';
 import { buildDefinitionUpdates, buildDefinitionScopeUpdates, toDefinitionResult } from '../../apps/definition.js';
 
 const VALID_SCOPES: BotScope[] = ['personal', 'team', 'groupChat', 'copilot'];
@@ -89,7 +89,7 @@ async function addEndpointDomain(token: string, teamsAppId: string, endpoint: st
   const domain = extractDomain(endpoint);
   if (!domain) return;
   const spinner = createSilentSpinner('Updating valid domains...').start();
-  const result = await updateOrbitApp(token, teamsAppId, manifest => {
+  const result = await updateAppDefinition(token, teamsAppId, manifest => {
     const domains = manifest.validDomains ?? [];
     return domains.includes(domain) ? {} : { validDomains: [...domains, domain] };
   });
@@ -164,7 +164,7 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
 
   let appDetails: AppDetails;
   try {
-    appDetails = toAppDetails((await fetchOrbitApp(token, app.teamsAppId)).app);
+    appDetails = toAppDetails((await fetchAppProfile(token, app.teamsAppId)).app);
   } catch (error) {
     spinner.error({ text: 'Failed to fetch app details' });
     throw error;
@@ -344,7 +344,7 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
       }
 
       const scopeSpinner = createSilentSpinner('Updating scopes...').start();
-      const update = await updateOrbitApp(token, app.teamsAppId,
+      const update = await updateAppDefinition(token, app.teamsAppId,
         manifest => {
           if (!manifest.bots?.length) throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
           return buildDefinitionScopeUpdates(manifest, newScopes);
@@ -373,16 +373,16 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
       const outline = outlinePath ? readAndValidateIcon(outlinePath, 32) : undefined;
       if (color) {
         const iconSpinner = createSilentSpinner('Uploading color icon...').start();
-        await uploadOrbitIcon(token, app.teamsAppId, 'color', color.buffer);
+        await uploadIcon(token, app.teamsAppId, 'color', color.buffer);
         iconSpinner.success({ text: 'Color icon uploaded' });
       }
       if (outline) {
         const iconSpinner = createSilentSpinner('Uploading outline icon...').start();
-        await uploadOrbitIcon(token, app.teamsAppId, 'outline', outline.buffer);
+        await uploadIcon(token, app.teamsAppId, 'outline', outline.buffer);
         iconSpinner.success({ text: 'Outline icon uploaded' });
       }
       if (color || outline) {
-        const result = await updateOrbitApp(token, app.teamsAppId, () => ({}), { assetsChanged: true });
+        const result = await updateAppDefinition(token, app.teamsAppId, () => ({}), { assetsChanged: true });
         appDetails = toAppDetails(result.app);
         logVersionBumpReinstallHint(toDefinitionResult(result));
       } else {
@@ -556,7 +556,7 @@ export const appUpdateCommand = new Command('update')
       // Scripting mode: apply all mutation flags
       const needsScopePrecheck = options.scopes !== undefined && Boolean(colorIconData || outlineIconData);
       const app = options.endpoint || messagingMode !== undefined || needsScopePrecheck
-        ? toAppDetails((await fetchOrbitApp(token, appId)).app) : undefined;
+        ? toAppDetails((await fetchAppProfile(token, appId)).app) : undefined;
       if (needsScopePrecheck && !app?.bots?.length) {
         throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
       }
@@ -684,13 +684,13 @@ export const appUpdateCommand = new Command('update')
 
       if (colorIconData) {
         const spinner = createSilentSpinner('Uploading color icon...', silent).start();
-        await uploadOrbitIcon(token, appId, 'color', colorIconData.buffer);
+        await uploadIcon(token, appId, 'color', colorIconData.buffer);
         spinner.success({ text: 'Color icon uploaded' });
         allUpdates.colorIcon = true;
       }
       if (outlineIconData) {
         const spinner = createSilentSpinner('Uploading outline icon...', silent).start();
-        await uploadOrbitIcon(token, appId, 'outline', outlineIconData.buffer);
+        await uploadIcon(token, appId, 'outline', outlineIconData.buffer);
         spinner.success({ text: 'Outline icon uploaded' });
         allUpdates.outlineIcon = true;
       }
@@ -702,7 +702,7 @@ export const appUpdateCommand = new Command('update')
         || options.endpoint !== undefined || colorIconData || outlineIconData) {
         const spinner = createSilentSpinner('Updating app details...', silent).start();
         let addedDomain: string | undefined;
-        const result = await updateOrbitApp(token, appId, manifest => {
+        const result = await updateAppDefinition(token, appId, manifest => {
           const updates = buildDefinitionUpdates(basicInfoUpdates);
           if (options.scopes !== undefined) {
             if (!manifest.bots?.length) throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');

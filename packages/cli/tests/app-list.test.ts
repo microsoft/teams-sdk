@@ -95,7 +95,7 @@ describe('app list and picker', () => {
     expect(fetchMock.mock.calls[0][0]).toBe(`${baseUrl}?pageSize=50`);
   });
 
-  it('uses Orbit summaries in the shared app picker', async () => {
+  it('uses API summaries in the shared app picker', async () => {
     mocks.search.mockImplementationOnce(async ({ source }: PickerOptions) => source('')[0].value);
     expect(await pickApp()).toEqual({ app: mapped, token: 'app-token' });
     expect(fetchMock).toHaveBeenCalledOnce();

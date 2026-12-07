@@ -3,7 +3,7 @@ import pc from 'picocolors';
 import { createSilentSpinner } from '../../../utils/spinner.js';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../../../auth/index.js';
 import { getBotLocation } from '../../../apps/index.js';
-import { fetchOrbitApp } from '../../../apps/orbit-api.js';
+import { fetchAppProfile } from '../../../apps/api.js';
 import { pickApp } from '../../../utils/app-picker.js';
 import { isInteractive } from '../../../utils/interactive.js';
 import { CliError, wrapAction } from '../../../utils/errors.js';
@@ -37,7 +37,7 @@ export const botGetCommand = new Command('get')
         appId = picked.app.teamsAppId;
       }
 
-      const { app } = await fetchOrbitApp(token, appId);
+      const { app } = await fetchAppProfile(token, appId);
       const details = app.appProfile.appDetails.applicationManifest;
       if (!details.bots || details.bots.length === 0) {
         throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');

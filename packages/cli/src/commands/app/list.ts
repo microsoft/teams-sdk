@@ -3,7 +3,7 @@ import { search } from '@inquirer/prompts';
 import { createSilentSpinner } from '../../utils/spinner.js';
 import pc from 'picocolors';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../../auth/index.js';
-import { fetchOrbitApps, toAppSummary } from '../../apps/orbit-api.js';
+import { fetchApps, toAppSummary } from '../../apps/api.js';
 import type { AppSummary } from '../../apps/types.js';
 import { showAppActions } from './actions.js';
 import { outputJson } from '../../utils/json-output.js';
@@ -26,7 +26,7 @@ export async function runAppList(options?: { json?: boolean }): Promise<void> {
   const spinner = createSilentSpinner('Fetching apps...', silent).start();
   let apps: AppSummary[];
   try {
-    apps = (await fetchOrbitApps(token)).apps.map(toAppSummary);
+    apps = (await fetchApps(token)).apps.map(toAppSummary);
     spinner.stop();
   } catch (error) {
     spinner.error({ text: 'Failed to fetch apps' });

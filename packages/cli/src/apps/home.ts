@@ -1,7 +1,7 @@
 import { select } from '@inquirer/prompts';
 import pc from 'picocolors';
 import type { AppSummary, AppDetails } from './types.js';
-import { fetchOrbitApp, toAppDetails } from './orbit-api.js';
+import { fetchAppProfile, toAppDetails } from './api.js';
 import { fetchBot } from './tdp.js';
 import { getBotCommunicationConfiguration } from './bot-communication.js';
 import { getCachedAppDetails, setCachedAppDetails } from './app-details-cache.js';
@@ -39,7 +39,7 @@ export async function fetchAppDetail(
 
   let appDetails: AppDetails;
   try {
-    appDetails = cachedDetails ?? toAppDetails((await fetchOrbitApp(token, appSummary.teamsAppId)).app);
+    appDetails = cachedDetails ?? toAppDetails((await fetchAppProfile(token, appSummary.teamsAppId)).app);
     setCachedAppDetails(appSummary.teamsAppId, appDetails);
   } catch (error) {
     spinner.stop();

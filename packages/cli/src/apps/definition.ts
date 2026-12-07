@@ -1,8 +1,6 @@
-import type { UpdateAppDetailsResult } from './api.js';
+import { toAppDetails, type UpdateAppDetailsResult } from './api.js';
 import { syncBotStaticTabs, type BotScope } from './manifest.js';
-import { toAppDetails } from './orbit-api.js';
-import type { OrbitAppUpdateResult, OrbitManifestUpdates } from './orbit-types.js';
-import type { AppDetails } from './types.js';
+import type { AppDefinitionUpdateResult, AppDetails, ManifestUpdates } from './types.js';
 
 export type AppDefinitionFields = Partial<Pick<AppDetails,
   'shortName' | 'longName' | 'shortDescription' | 'longDescription' | 'version'
@@ -10,8 +8,8 @@ export type AppDefinitionFields = Partial<Pick<AppDetails,
   | 'webApplicationInfoId' | 'webApplicationInfoResource'
 >>;
 
-export function buildDefinitionUpdates(fields: AppDefinitionFields): OrbitManifestUpdates {
-  const updates: OrbitManifestUpdates = {};
+export function buildDefinitionUpdates(fields: AppDefinitionFields): ManifestUpdates {
+  const updates: ManifestUpdates = {};
   if (fields.shortName !== undefined || fields.longName !== undefined) {
     updates.name = {
       ...(fields.shortName !== undefined ? { short: fields.shortName } : {}),
@@ -68,7 +66,7 @@ export function buildDefinitionScopeUpdates<
   };
 }
 
-export function toDefinitionResult(result: OrbitAppUpdateResult): UpdateAppDetailsResult {
+export function toDefinitionResult(result: AppDefinitionUpdateResult): UpdateAppDetailsResult {
   return {
     ...toAppDetails(result.app),
     versionBumped: result.versionBumped,

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, vi, afterEach } from 'vitest';
 import { getTokenSilent, teamsDevPortalScopes } from '../src/auth/index.js';
-import { fetchOrbitApps, fetchOrbitApp } from '../src/apps/orbit-api.js';
+import { fetchApps, fetchAppProfile } from '../src/apps/api.js';
 import { fetchAppDetail } from '../src/apps/home.js';
 import { invalidateAppDetails } from '../src/apps/app-details-cache.js';
 
@@ -9,7 +9,7 @@ import { invalidateAppDetails } from '../src/apps/app-details-cache.js';
  *
  * Opt-in only: set RUN_INTEGRATION=1 and be logged into a Teams test account
  * (`teams login`). Optionally pin INTEGRATION_APP_ID to a specific app; otherwise
- * the first app returned by `fetchOrbitApps` is used. The test is read-only.
+ * the first app returned by `fetchApps` is used. The test is read-only.
  */
 const RUN = process.env.RUN_INTEGRATION === '1';
 const describeIntegration = RUN ? describe : describe.skip;
@@ -26,7 +26,7 @@ describeIntegration('app-details cache — live timing (RUN_INTEGRATION=1)', () 
 
     appId = process.env.INTEGRATION_APP_ID ?? null;
     if (!appId) {
-      const { apps } = await fetchOrbitApps(token);
+      const { apps } = await fetchApps(token);
       appId = apps[0]?.appId ?? null;
     }
   }, 60000);
@@ -61,7 +61,7 @@ describeIntegration('app-details cache — live timing (RUN_INTEGRATION=1)', () 
       fetchSpy.mockClear();
       const forcedStart = performance.now();
       for (let i = 0; i < ITERATIONS; i++) {
-        await fetchOrbitApp(token, appId);
+        await fetchAppProfile(token, appId);
       }
       const forcedMs = performance.now() - forcedStart;
       const forcedNetworkCalls = profileCalls();

@@ -47,9 +47,9 @@ vi.mock('../src/auth/index.js', () => ({
   graphScopes: ['https://graph.microsoft.com/.default'],
   teamsDevPortalScopes: ['https://dev.teams.microsoft.com/.default'],
 }));
-vi.mock('../src/apps/orbit-api.js', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/apps/orbit-api.js')>(),
-  fetchOrbitApp: vi.fn().mockResolvedValue({
+vi.mock('../src/apps/api.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/apps/api.js')>(),
+  fetchAppProfile: vi.fn().mockResolvedValue({
     app: { appId: 'test-app-id', appProfile: { appDetails: { applicationManifest: {
       id: 'manifest-id', bots: [{ botId: 'fake-client-id' }],
     } } } }, etag: '"read"',

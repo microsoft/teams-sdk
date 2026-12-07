@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OrbitAppResponse, OrbitPatchOperation } from '../src/apps/orbit-types.js';
+import type { AppProfileResponse, ManifestPatchOperation } from '../src/apps/types.js';
 import { addRscPermissions, setRscPermissions, removeRscPermissions } from '../src/commands/app/rsc/actions.js';
 
 describe('RSC web application info', () => {
   const fetchMock = vi.fn<typeof fetch>();
-  let app: OrbitAppResponse;
-  let operations: OrbitPatchOperation[];
+  let app: AppProfileResponse;
+  let operations: ManifestPatchOperation[];
 
   beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock);

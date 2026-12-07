@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchOrbitApp, fetchOrbitApps, fetchOrbitUserSettings, toAppDetails, toAppSummary } from '../src/apps/orbit-api.js';
-import type { OrbitAppResponse, OrbitAppSummary, OrbitUserSettings } from '../src/apps/orbit-types.js';
+import { fetchAppProfile, fetchApps, fetchUserSettings, toAppDetails, toAppSummary } from '../src/apps/api.js';
+import type { AppProfileResponse, AppSummaryResponse, UserSettings } from '../src/apps/types.js';
 import { CliError } from '../src/utils/errors.js';
 
 vi.mock('../src/auth/client.js', () => ({
   getAccount: () => { throw new Error('API helpers must use the supplied token without a separate account lookup.'); },
 }));
 
-function makeApp(): OrbitAppResponse {
+function makeApp(): AppProfileResponse {
   return {
     appId: 'resource-id',
     appProfile: {
@@ -59,7 +59,7 @@ function makeApp(): OrbitAppResponse {
   };
 }
 
-describe('Orbit API foundation', () => {
+describe('App API', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
@@ -67,10 +67,10 @@ describe('Orbit API foundation', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
-  describe('Orbit app listing', () => {
+  describe('App listing', () => {
     const baseUrl = 'https://dev.teams.microsoft.com/cosmicprodamer';
 
-    function summary(resourceId: string = 'resource-id', manifestId: string = 'manifest-id'): OrbitAppSummary {
+    function summary(resourceId: string = 'resource-id', manifestId: string = 'manifest-id'): AppSummaryResponse {
       return {
         appId: resourceId,
         appExternalId: manifestId,
@@ -84,7 +84,7 @@ describe('Orbit API foundation', () => {
       const item = summary();
       fetchMock.mockResolvedValue(Response.json({ items: [item] }));
 
-      const result = await fetchOrbitApps('app-token');
+      const result = await fetchApps('app-token');
 
       expect(result).toEqual({ apps: [item] });
       expect(toAppSummary(result.apps[0])).toEqual({
@@ -115,7 +115,7 @@ describe('Orbit API foundation', () => {
         .mockResolvedValueOnce(Response.json({ items: [], continuationToken: 'next-token' }))
         .mockResolvedValueOnce(Response.json({ items: [last], continuationToken: '' }));
 
-      expect(await fetchOrbitApps('app-token')).toEqual({ apps: [first, last] });
+      expect(await fetchApps('app-token')).toEqual({ apps: [first, last] });
 
       expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
@@ -131,17 +131,17 @@ describe('Orbit API foundation', () => {
       fetchMock.mockResolvedValue(Response.json({
         items: [], ...(token !== undefined ? { continuationToken: token } : {}),
       }));
-      expect(await fetchOrbitApps('app-token')).toEqual({ apps: [] });
+      expect(await fetchApps('app-token')).toEqual({ apps: [] });
       expect(fetchMock).toHaveBeenCalledOnce();
     });
 
     it('retains the raw summary while projecting nullable or absent display metadata', async () => {
-      const item: OrbitAppSummary = {
+      const item: AppSummaryResponse = {
         appId: 'resource-id', appExternalId: 'manifest-id', appName: null,
         appVersion: null, futureListField: { preserve: true },
       };
       fetchMock.mockResolvedValue(Response.json({ items: [item] }));
-      const result = await fetchOrbitApps('app-token');
+      const result = await fetchApps('app-token');
       expect(result.apps[0]).toEqual(item);
       expect(toAppSummary(result.apps[0])).toEqual({
         teamsAppId: 'resource-id', appId: 'manifest-id',
@@ -154,10 +154,10 @@ describe('Orbit API foundation', () => {
         .mockResolvedValueOnce(Response.json({ items: [summary(), summary('other-resource', 'other-manifest')] }))
         .mockResolvedValueOnce(Response.json(makeApp(), { headers: { ETag: '"profile-etag"' } }));
 
-      const list = await fetchOrbitApps('app-token');
+      const list = await fetchApps('app-token');
       expect(fetchMock).toHaveBeenCalledOnce();
       const selected = toAppSummary(list.apps[0]);
-      const profile = await fetchOrbitApp('app-token', selected.teamsAppId);
+      const profile = await fetchAppProfile('app-token', selected.teamsAppId);
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(fetchMock.mock.calls[1][0]).toBe(`${baseUrl}/v1.0/apps/resource-id`);
@@ -167,8 +167,8 @@ describe('Orbit API foundation', () => {
     it('rejects repeated continuation tokens instead of returning partial results or looping', async () => {
       fetchMock.mockImplementation(async () => Response.json({ items: [], continuationToken: 'repeated' }));
 
-      await expect(fetchOrbitApps('app-token')).rejects.toMatchObject({
-        code: 'API_ERROR', message: expect.stringContaining('continuation'),
+      await expect(fetchApps('app-token')).rejects.toMatchObject({
+        code: 'API_ERROR', message: 'The server returned a repeated continuation token.',
       });
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
@@ -178,7 +178,7 @@ describe('Orbit API foundation', () => {
         .mockResolvedValueOnce(Response.json({ items: [summary()], continuationToken: 'next' }))
         .mockResolvedValueOnce(Response.json({ errorCode: 'Throttled', errorMessage: 'Try later' }, { status: 429 }));
 
-      await expect(fetchOrbitApps('app-token')).rejects.toMatchObject({
+      await expect(fetchApps('app-token')).rejects.toMatchObject({
         code: 'API_ERROR', statusCode: 429, message: expect.stringContaining('Try later'),
       });
       expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -199,15 +199,16 @@ describe('Orbit API foundation', () => {
     ])('rejects malformed list responses rather than skipping entries: %j', async body => {
       fetchMock.mockResolvedValue(Response.json(body));
 
-      await expect(fetchOrbitApps('app-token')).rejects.toMatchObject({
+      await expect(fetchApps('app-token')).rejects.toMatchObject({
         code: 'API_ERROR', statusCode: 200,
+        message: 'Invalid app list JSON response.',
       });
       expect(fetchMock).toHaveBeenCalledOnce();
     });
 
     it('reports a non-JSON successful list response', async () => {
       fetchMock.mockResolvedValue(new Response('<html>Unexpected gateway page</html>'));
-      await expect(fetchOrbitApps('app-token')).rejects.toMatchObject({
+      await expect(fetchApps('app-token')).rejects.toMatchObject({
         code: 'API_ERROR', statusCode: 200, message: expect.stringContaining('JSON'),
       });
     });
@@ -222,12 +223,12 @@ describe('Orbit API foundation', () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status, headers }));
   }
 
-  it('uses the resource ID and existing Orbit base, retaining the complete response and exact header ETag', async () => {
+  it('uses the resource ID and existing TDP API base, retaining the complete response and exact header ETag', async () => {
     const app = makeApp();
     app.etag = 'not-the-header-etag';
     respond(app, 200, { ETag: '"opaque-etag"', 'Content-Type': 'application/json' });
 
-    const result = await fetchOrbitApp('test-token', 'resource-id');
+    const result = await fetchAppProfile('test-token', 'resource-id');
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0];
@@ -243,7 +244,7 @@ describe('Orbit API foundation', () => {
   it('encodes the resource ID as one path segment', async () => {
     respond(makeApp());
 
-    await fetchOrbitApp('test-token', 'resource/id?query#fragment');
+    await fetchAppProfile('test-token', 'resource/id?query#fragment');
 
     expect(fetchMock.mock.calls[0][0]).toBe(
       'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/apps/resource%2Fid%3Fquery%23fragment'
@@ -255,7 +256,7 @@ describe('Orbit API foundation', () => {
     app.etag = 'body-only-etag';
     respond(app);
 
-    const result = await fetchOrbitApp('test-token', 'resource-id');
+    const result = await fetchAppProfile('test-token', 'resource-id');
 
     expect(result.etag).toBeUndefined();
     expect(result).toHaveProperty('etag');
@@ -265,9 +266,9 @@ describe('Orbit API foundation', () => {
     const { getCachedAppDetails, invalidateAppDetails } = await import('../src/apps/app-details-cache.js');
     invalidateAppDetails();
     respond(makeApp(), 200, { ETag: '"first"' });
-    const first = await fetchOrbitApp('test-token', 'resource-id');
+    const first = await fetchAppProfile('test-token', 'resource-id');
     respond(makeApp(), 200, { ETag: '"second"' });
-    const second = await fetchOrbitApp('test-token', 'resource-id');
+    const second = await fetchAppProfile('test-token', 'resource-id');
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(first.etag).toBe('"first"');
@@ -277,7 +278,7 @@ describe('Orbit API foundation', () => {
 
   it('projects unequal resource, manifest, and bot IDs without swapping their meanings', async () => {
     respond(makeApp(), 200, { ETag: '"etag"' });
-    const snapshot = await fetchOrbitApp('test-token', 'resource-id');
+    const snapshot = await fetchAppProfile('test-token', 'resource-id');
 
     const details = toAppDetails(snapshot.app);
 
@@ -324,7 +325,7 @@ describe('Orbit API foundation', () => {
   });
 
   it('keeps nullable wire fields intact while projecting unset legacy text fields as empty strings', async () => {
-    const app: OrbitAppResponse = {
+    const app: AppProfileResponse = {
       appId: 'resource-id',
       appProfile: {
         appDetails: {
@@ -347,7 +348,7 @@ describe('Orbit API foundation', () => {
       },
     };
     respond(app);
-    const snapshot = await fetchOrbitApp('test-token', 'resource-id');
+    const snapshot = await fetchAppProfile('test-token', 'resource-id');
 
     expect(toAppDetails(snapshot.app)).toEqual({
       teamsAppId: 'resource-id', appId: 'manifest-id',
@@ -382,8 +383,9 @@ describe('Orbit API foundation', () => {
   });
 
   it.each(['', '   '])('rejects an empty resource ID (%j) before sending a request', async (id) => {
-    await expect(fetchOrbitApp('test-token', id)).rejects.toMatchObject({
+    await expect(fetchAppProfile('test-token', id)).rejects.toMatchObject({
       name: 'CliError', code: 'VALIDATION_MISSING',
+      message: 'An app resource ID is required.',
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -393,7 +395,7 @@ describe('Orbit API foundation', () => {
     const statusText = status === 404 ? 'Not Found' : '';
     fetchMock.mockResolvedValue(Response.json(body, { status, statusText }));
 
-    await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toMatchObject({
+    await expect(fetchAppProfile('test-token', 'resource-id')).rejects.toMatchObject({
       name: 'CliError', code: 'API_ERROR', statusCode: status,
       message: `Failed to fetch app: ${status}${statusText ? ` ${statusText}` : ''}. Server response: ${JSON.stringify(body)}`,
     });
@@ -409,7 +411,7 @@ describe('Orbit API foundation', () => {
   ])('reports nonstandard error bodies without fabricating a profile: $text', async ({ body }) => {
     respond(body, 400);
 
-    await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toMatchObject({
+    await expect(fetchAppProfile('test-token', 'resource-id')).rejects.toMatchObject({
       name: 'CliError', statusCode: 400,
       message: `Failed to fetch app: 400. Server response: ${JSON.stringify(body)}`,
     });
@@ -418,7 +420,7 @@ describe('Orbit API foundation', () => {
   it('reports a non-JSON gateway error body', async () => {
     fetchMock.mockResolvedValue(new Response('Gateway unavailable', { status: 502 }));
 
-    await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toMatchObject({
+    await expect(fetchAppProfile('test-token', 'resource-id')).rejects.toMatchObject({
       name: 'CliError', statusCode: 502,
       message: 'Failed to fetch app: 502. Server response: Gateway unavailable',
     });
@@ -427,7 +429,7 @@ describe('Orbit API foundation', () => {
   it('uses the HTTP status when the error body is empty', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 503, statusText: 'Service Unavailable' }));
 
-    await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toMatchObject({
+    await expect(fetchAppProfile('test-token', 'resource-id')).rejects.toMatchObject({
       name: 'CliError', statusCode: 503,
       message: 'Failed to fetch app: 503 Service Unavailable.',
     });
@@ -436,7 +438,7 @@ describe('Orbit API foundation', () => {
   it('rejects a successful non-JSON response with a structured CLI error', async () => {
     fetchMock.mockResolvedValue(new Response('<html>Unexpected gateway page</html>', { status: 200 }));
 
-    await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toMatchObject({
+    await expect(fetchAppProfile('test-token', 'resource-id')).rejects.toMatchObject({
       name: 'CliError', code: 'API_ERROR', statusCode: 200,
       message: expect.stringContaining('JSON'),
     });
@@ -454,7 +456,9 @@ describe('Orbit API foundation', () => {
   ])('rejects an invalid successful response instead of returning empty defaults: %j', async (body) => {
     respond(body);
 
-    await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toBeInstanceOf(CliError);
+    await expect(fetchAppProfile('test-token', 'resource-id')).rejects.toMatchObject({
+      name: 'CliError', message: 'Invalid app profile JSON response.',
+    });
   });
 
   it.each([
@@ -480,7 +484,7 @@ describe('Orbit API foundation', () => {
       },
     });
 
-    await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toMatchObject({
+    await expect(fetchAppProfile('test-token', 'resource-id')).rejects.toMatchObject({
       name: 'CliError', code: 'API_ERROR', statusCode: 200,
     });
   });
@@ -489,16 +493,16 @@ describe('Orbit API foundation', () => {
     const failure = new Error('Network failed');
     fetchMock.mockRejectedValue(failure);
 
-    await expect(fetchOrbitApp('test-token', 'resource-id')).rejects.toBe(failure);
+    await expect(fetchAppProfile('test-token', 'resource-id')).rejects.toBe(failure);
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
 
-describe('Orbit aggregate user settings', () => {
+describe('Aggregate user settings', () => {
   const fetchMock = vi.fn<typeof fetch>();
   const baseUrl = 'https://dev.teams.microsoft.com/cosmicprodamer';
 
-  function settings(): OrbitUserSettings {
+  function settings(): UserSettings {
     return {
       tenantSettings: {
         isSideLoadingInteractionEnabled: true,
@@ -527,7 +531,7 @@ describe('Orbit aggregate user settings', () => {
       isTeamsAdministrator: false,
       locale: { preferredLanguage: 'en-US' },
     }));
-    expect(await fetchOrbitUserSettings('app-token')).toEqual({
+    expect(await fetchUserSettings('app-token')).toEqual({
       settings: settings(),
     });
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -545,7 +549,7 @@ describe('Orbit aggregate user settings', () => {
       tenantSettings: { isSideLoadingInteractionEnabled: false },
       appPolicyForUser: null,
     }));
-    expect(await fetchOrbitUserSettings('app-token')).toEqual({
+    expect(await fetchUserSettings('app-token')).toEqual({
       settings: {
         tenantSettings: { isSideLoadingInteractionEnabled: false },
         appPolicyForUser: null,
@@ -557,7 +561,7 @@ describe('Orbit aggregate user settings', () => {
     fetchMock.mockResolvedValueOnce(Response.json(
       { errorCode: 'Unavailable', errorMessage: 'Settings unavailable' }, { status: 503 }
     ));
-    await expect(fetchOrbitUserSettings('app-token')).rejects.toMatchObject({
+    await expect(fetchUserSettings('app-token')).rejects.toMatchObject({
       code: 'API_ERROR', statusCode: 503, message: expect.stringContaining('Settings unavailable'),
     });
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -576,14 +580,15 @@ describe('Orbit aggregate user settings', () => {
     { ...settings(), appPolicyForUser: { value: { isSideloadingAllowed: 'false', isUserPinningAllowed: true } } },
   ])('rejects malformed or incomplete settings rather than inventing permissions: %j', async body => {
     fetchMock.mockResolvedValueOnce(Response.json(body));
-    await expect(fetchOrbitUserSettings('app-token')).rejects.toMatchObject({
+    await expect(fetchUserSettings('app-token')).rejects.toMatchObject({
       code: 'API_ERROR', statusCode: 200,
+      message: 'Invalid user settings JSON response.',
     });
   });
 
   it('rejects a successful non-JSON response', async () => {
     fetchMock.mockResolvedValueOnce(new Response('<html>Unexpected gateway page</html>'));
-    await expect(fetchOrbitUserSettings('app-token')).rejects.toMatchObject({
+    await expect(fetchUserSettings('app-token')).rejects.toMatchObject({
       code: 'API_ERROR', statusCode: 200, message: expect.stringContaining('JSON'),
     });
   });

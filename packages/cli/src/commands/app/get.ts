@@ -12,7 +12,7 @@ import { pickApp } from '../../utils/app-picker.js';
 import { CliError, wrapAction } from '../../utils/errors.js';
 import { logger } from '../../utils/logger.js';
 import { printLinkBanner } from '../../utils/browser.js';
-import { fetchOrbitApp, toAppDetails } from '../../apps/orbit-api.js';
+import { fetchAppProfile, toAppDetails } from '../../apps/api.js';
 
 interface AppGetOutput {
   appId: string;
@@ -110,7 +110,7 @@ export const appGetCommand = new Command('get')
       }
 
       if (options.web) {
-        const details = toAppDetails((await fetchOrbitApp(token, appIdArg)).app);
+        const details = toAppDetails((await fetchAppProfile(token, appIdArg)).app);
         const install = installLink(app.teamsAppId, tenantId);
         const portal = portalLink(app.teamsAppId);
         logger.info(`${pc.dim('App:')} ${details.shortName || details.appId}`);

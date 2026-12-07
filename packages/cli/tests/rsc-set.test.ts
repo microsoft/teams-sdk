@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import type { RscPermissionEntry } from '../src/apps/types.js';
-import type { OrbitAppResponse, OrbitApplicationManifest, OrbitManifestUpdates } from '../src/apps/orbit-types.js';
+import type { AppProfileResponse, ApplicationManifest, ManifestUpdates } from '../src/apps/types.js';
 import { diffRscPermissions } from '../src/commands/app/rsc/actions.js';
 
 // ─── diffRscPermissions unit tests ──────────────────────────────────
@@ -102,11 +102,11 @@ describe('diffRscPermissions', () => {
 
 // ─── rscSetCommand integration tests ────────────────────────────────
 
-let capturedUpdate: OrbitManifestUpdates | null = null;
+let capturedUpdate: ManifestUpdates | null = null;
 let currentPerms: RscPermissionEntry[] = [];
 let versionBumped = false;
 
-function makeProfile(): OrbitAppResponse {
+function makeProfile(): AppProfileResponse {
   return {
     appId: 'test-teams-app-id',
     appProfile: { appDetails: { applicationManifest: {
@@ -117,11 +117,11 @@ function makeProfile(): OrbitAppResponse {
   };
 }
 
-vi.mock('../src/apps/orbit-api.js', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/apps/orbit-api.js')>(),
-  fetchOrbitApp: vi.fn(async () => ({ app: makeProfile(), etag: '"read"' })),
-  updateOrbitApp: vi.fn(async (
-    _token: string, _id: string, build: (manifest: OrbitApplicationManifest) => OrbitManifestUpdates
+vi.mock('../src/apps/api.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/apps/api.js')>(),
+  fetchAppProfile: vi.fn(async () => ({ app: makeProfile(), etag: '"read"' })),
+  updateAppDefinition: vi.fn(async (
+    _token: string, _id: string, build: (manifest: ApplicationManifest) => ManifestUpdates
   ) => {
     const app = makeProfile();
     const updates = build(app.appProfile.appDetails.applicationManifest);

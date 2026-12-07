@@ -5,7 +5,7 @@ import { getTokenSilent, teamsDevPortalScopes } from '../auth/index.js';
 import { isAzInstalled, isAzLoggedIn, runAz } from './az.js';
 import { isInteractive } from './interactive.js';
 import { logger } from './logger.js';
-import { fetchOrbitUserSettings } from '../apps/orbit-api.js';
+import { fetchUserSettings } from '../apps/api.js';
 
 export interface EnvironmentCheckResult {
   tdp: {
@@ -52,7 +52,7 @@ export async function checkAndDisplayEnvironment(
     result.tdp = { connected: true, sideloading: { tenant: null, user: null } };
 
     try {
-      const { settings } = await fetchOrbitUserSettings(tdpToken);
+      const { settings } = await fetchUserSettings(tdpToken);
       const tenantEnabled = settings.tenantSettings.isSideLoadingInteractionEnabled;
       const userAllowed = settings.appPolicyForUser?.value.isSideloadingAllowed ?? null;
 

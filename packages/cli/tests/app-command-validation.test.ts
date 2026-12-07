@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import type { OrbitApplicationManifest, OrbitAppResponse, OrbitManifestUpdates } from '../src/apps/orbit-types.js';
+import type { ApplicationManifest, AppProfileResponse, ManifestUpdates } from '../src/apps/types.js';
 
 const mockFetchBot = vi.fn();
 const mockUpdateBot = vi.fn();
@@ -15,9 +15,9 @@ const mockGetAzureBotEndpoint = vi.fn();
 const mockAzureUpdateEndpoint = vi.fn().mockResolvedValue(undefined);
 const mockIsAzInstalled = vi.fn().mockResolvedValue(true);
 const mockIsAzLoggedIn = vi.fn().mockResolvedValue(true);
-let definitionChanges: OrbitManifestUpdates | undefined;
+let definitionChanges: ManifestUpdates | undefined;
 
-function orbitProfile(): OrbitAppResponse {
+function appProfileFixture(): AppProfileResponse {
   return {
     appId: 'some-app-id',
     appProfile: { appDetails: { applicationManifest: {
@@ -27,13 +27,13 @@ function orbitProfile(): OrbitAppResponse {
     } } },
   };
 }
-vi.mock('../src/apps/orbit-api.js', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/apps/orbit-api.js')>(),
-  fetchOrbitApp: vi.fn(async () => ({ app: orbitProfile(), etag: '"read"' })),
-  updateOrbitApp: vi.fn(async (
-    _token: string, _id: string, build: (manifest: OrbitApplicationManifest) => OrbitManifestUpdates
+vi.mock('../src/apps/api.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/apps/api.js')>(),
+  fetchAppProfile: vi.fn(async () => ({ app: appProfileFixture(), etag: '"read"' })),
+  updateAppDefinition: vi.fn(async (
+    _token: string, _id: string, build: (manifest: ApplicationManifest) => ManifestUpdates
   ) => {
-    const app = orbitProfile();
+    const app = appProfileFixture();
     definitionChanges = build(app.appProfile.appDetails.applicationManifest);
     return { app, etag: '"saved"', changed: true, versionBumped: false };
   }),

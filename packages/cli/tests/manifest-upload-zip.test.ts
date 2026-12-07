@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AdmZip from 'adm-zip';
 import { getCachedAppDetails, invalidateAppDetails, setCachedAppDetails } from '../src/apps/app-details-cache.js';
 import {
-  downloadOrbitAppPackage, uploadManifest, uploadManifestFromPackage, uploadOrbitIcon,
-  toAppDetails, updateOrbitApp,
-} from '../src/apps/orbit-api.js';
+  downloadAppPackage, uploadManifest, uploadManifestFromPackage, uploadIcon,
+  toAppDetails, updateAppDefinition,
+} from '../src/apps/api.js';
 import { importAppPackage } from '../src/apps/tdp.js';
-import type { OrbitAppResponse } from '../src/apps/orbit-types.js';
+import type { AppProfileResponse } from '../src/apps/types.js';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,7 +39,7 @@ const manifest = {
   id: 'manifest-id', version: '1.0.0', manifestVersion: '1.25',
   name: { short: 'Test' }, icons: { color: 'color.png', outline: 'outline.png' },
 };
-function profile(): OrbitAppResponse {
+function profile(): AppProfileResponse {
   return {
     appId: 'resource-id',
     appProfile: { appDetails: { applicationManifest: structuredClone(manifest) } },
@@ -69,7 +69,7 @@ describe('app package transport', () => {
     fetchMock.mockResolvedValueOnce(new Response(new Uint8Array(bytes), {
       headers: { 'Content-Type': 'application/zip' },
     }));
-    expect(await downloadOrbitAppPackage('token', 'resource-id')).toEqual(bytes);
+    expect(await downloadAppPackage('token', 'resource-id')).toEqual(bytes);
     expect(fetchMock.mock.calls[0][0]).toBe(`${baseUrl}/resource-id/appPackage`);
   });
 
@@ -197,7 +197,7 @@ describe('app package transport', () => {
     fetchMock.mockResolvedValueOnce(new Response('<html>Unexpected</html>', {
       headers: { 'Content-Type': 'text/html' },
     }));
-    await expect(downloadOrbitAppPackage('token', 'resource-id')).rejects.toMatchObject({ code: 'API_ERROR' });
+    await expect(downloadAppPackage('token', 'resource-id')).rejects.toMatchObject({ code: 'API_ERROR' });
   });
 
   it('invalidates cached details even if a replacement fails', async () => {
@@ -230,8 +230,8 @@ describe('app package transport', () => {
       .mockResolvedValueOnce(new Response(null, { status: 200 }))
       .mockResolvedValueOnce(Response.json(profile(), { headers: { ETag: '"after-upload"' } }))
       .mockResolvedValueOnce(Response.json(profile(), { headers: { ETag: '"saved"' } }));
-    await uploadOrbitIcon('token', 'resource-id', 'outline', Buffer.from('new-outline'));
-    const result = await updateOrbitApp('token', 'resource-id', () => ({}), { assetsChanged: true });
+    await uploadIcon('token', 'resource-id', 'outline', Buffer.from('new-outline'));
+    const result = await updateAppDefinition('token', 'resource-id', () => ({}), { assetsChanged: true });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(`${baseUrl}/resource-id/assets/outline`);
     expect(init?.method).toBe('POST');
@@ -251,7 +251,7 @@ describe('app package transport', () => {
 
   it('does not read or bump the profile if icon upload fails', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ errorMessage: 'Upload denied' }, { status: 403 }));
-    await expect(uploadOrbitIcon('token', 'resource-id', 'color', Buffer.from('new-color')))
+    await expect(uploadIcon('token', 'resource-id', 'color', Buffer.from('new-color')))
       .rejects.toMatchObject({ statusCode: 403 });
     expect(fetchMock).toHaveBeenCalledOnce();
   });

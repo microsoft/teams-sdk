@@ -2,7 +2,7 @@ import { select, input } from '@inquirer/prompts';
 import pc from 'picocolors';
 import { createSpinner } from 'nanospinner';
 import type { AppDetails } from './types.js';
-import { updateOrbitApp } from './orbit-api.js';
+import { updateAppDefinition } from './api.js';
 import { buildDefinitionUpdates, toDefinitionResult, type AppDefinitionFields } from './definition.js';
 import { logVersionBumpReinstallHint } from './reinstall-hint.js';
 import {
@@ -108,7 +108,7 @@ async function editField(
 
   const spinner = createSpinner('Updating...').start();
   try {
-    const result = await updateOrbitApp(token, appDetails.teamsAppId,
+    const result = await updateAppDefinition(token, appDetails.teamsAppId,
       () => buildDefinitionUpdates({ [fieldKey]: newValue.trim() }));
     const updated = toDefinitionResult(result);
     spinner.success({ text: `${field.label} updated successfully` });

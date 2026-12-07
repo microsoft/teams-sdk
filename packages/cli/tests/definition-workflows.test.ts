@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OrbitAppResponse, OrbitPatchOperation } from '../src/apps/orbit-types.js';
+import type { AppProfileResponse, ManifestPatchOperation } from '../src/apps/types.js';
 import type { Command } from 'commander';
 import { showBasicInfoEditor } from '../src/apps/basic-info.js';
-import { toAppDetails } from '../src/apps/orbit-api.js';
+import { toAppDetails } from '../src/apps/api.js';
 import { addRscPermissions, removeRscPermissions, setRscPermissions } from '../src/commands/app/rsc/actions.js';
 import { getCachedAppDetails, invalidateAppDetails, setCachedAppDetails } from '../src/apps/app-details-cache.js';
 
@@ -38,7 +38,7 @@ vi.mock('nanospinner', () => ({
   }),
 }));
 
-function profile(): OrbitAppResponse {
+function profile(): AppProfileResponse {
   return {
     appId: 'resource-id',
     appProfile: {
@@ -69,7 +69,7 @@ function profile(): OrbitAppResponse {
 describe('app definition workflows', () => {
   const fetchMock = vi.fn<typeof fetch>();
   const baseUrl = 'https://dev.teams.microsoft.com/cosmicprodamer/v1.0/apps/resource-id';
-  let operations: OrbitPatchOperation[];
+  let operations: ManifestPatchOperation[];
   let appUpdateCommand: Command;
 
   beforeEach(async () => {
