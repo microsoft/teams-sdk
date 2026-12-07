@@ -32,6 +32,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Microsoft.TeamsAI\Microsoft.Teams.AI.csproj" />
+    <None Include="../../../../tests/fixtures/attachment-token-policy.json" Link="attachment-token-policy.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -16,6 +16,7 @@ namespace Microsoft.Teams.AI.Application
     {
         private TeamsAttachmentDownloaderOptions _options;
         private HttpClient _httpClient;
+        private readonly bool _isSdkControlledClient;
 
 
         /// <summary>
@@ -25,9 +26,15 @@ namespace Microsoft.Teams.AI.Application
         /// <param name="httpClient">Optional. The http client</param>
         /// <exception cref="ArgumentException"></exception>
         public TeamsAttachmentDownloader(TeamsAttachmentDownloaderOptions options, HttpClient? httpClient = null)
+            : this(options, httpClient ?? AttachmentDownloadHttpClient.Instance, httpClient == null)
+        {
+        }
+
+        internal TeamsAttachmentDownloader(TeamsAttachmentDownloaderOptions options, HttpClient httpClient, bool isSdkControlledClient)
         {
             this._options = options;
-            this._httpClient = httpClient ?? DefaultHttpClient.Instance;
+            this._httpClient = httpClient;
+            this._isSdkControlledClient = isSdkControlledClient;
 
             if (this._options.Adapter.CredentialsFactory == null)
             {
@@ -45,21 +52,34 @@ namespace Microsoft.Teams.AI.Application
                 return new List<InputFile>();
             }
 
-            string accessToken = "";
-
-            bool authEnabled = !(await this._options.Adapter.CredentialsFactory!.IsAuthenticationDisabledAsync(cancellationToken));
-
-            // If authentication is enabled, get access token
-            if (authEnabled)
+            string? accessToken = null;
+            async Task<string> GetAccessToken(CancellationToken token)
             {
-                accessToken = await _GetAccessTokenAsync();
+                if (accessToken != null)
+                {
+                    return accessToken;
+                }
+                if (await this._options.Adapter.CredentialsFactory!.IsAuthenticationDisabledAsync(token))
+                {
+                    return accessToken = "";
+                }
+                if (!this._isSdkControlledClient)
+                {
+                    throw new InvalidOperationException("Authenticated attachment downloads cannot use a custom HttpClient. Construct the downloader without a custom HttpClient.");
+                }
+                string result = await _GetAccessTokenAsync(token);
+                if (string.IsNullOrWhiteSpace(result))
+                {
+                    throw new InvalidOperationException("Attachment authentication returned an empty bot token.");
+                }
+                return accessToken = result;
             }
 
             List<InputFile> files = new();
 
             foreach (Attachment attachment in attachments)
             {
-                InputFile? file = await _DownloadFile(attachment, accessToken);
+                InputFile? file = await _DownloadFile(attachment, turnContext.Activity.ServiceUrl, GetAccessToken, cancellationToken);
                 if (file != null)
                 {
                     files.Add(file);
@@ -70,7 +90,7 @@ namespace Microsoft.Teams.AI.Application
         }
 
 
-        private async Task<InputFile?> _DownloadFile(Attachment attachment, string accessToken)
+        private async Task<InputFile?> _DownloadFile(Attachment attachment, string? serviceUrl, Func<CancellationToken, Task<string>> getAccessToken, CancellationToken cancellationToken)
         {
             string? name = attachment.Name;
 
@@ -83,11 +103,46 @@ namespace Microsoft.Teams.AI.Application
                     downloadUrl = attachment.ContentUrl;
                 }
 
-                using (HttpRequestMessage request = new(HttpMethod.Get, downloadUrl))
-                {
-                    request.Headers.Add("Authorization", $"Bearer {accessToken}");
+                string? origin = attachment.ContentType == "application/vnd.microsoft.teams.file.download.info"
+                    ? null : AttachmentTokenPolicy.GetTrustedMediaOrigin(downloadUrl, serviceUrl);
+                string accessToken = origin != null ? await getAccessToken(cancellationToken) : "";
 
-                    HttpResponseMessage response = await _httpClient.SendAsync(request).ConfigureAwait(false);
+                for (int redirects = 0; ; redirects++)
+                {
+                    using HttpRequestMessage request = new(HttpMethod.Get, downloadUrl);
+                    if (accessToken.Length > 0)
+                    {
+                        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+                    }
+
+                    using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                    int status = (int)response.StatusCode;
+                    if (this._isSdkControlledClient && status >= 300 && status < 400)
+                    {
+                        if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308)
+                        {
+                            throw new InvalidOperationException("Unsupported attachment redirect response.");
+                        }
+                        if (redirects >= 5)
+                        {
+                            throw new InvalidOperationException("Attachment redirect limit exceeded.");
+                        }
+                        string[] locations = response.Headers.TryGetValues("Location", out IEnumerable<string>? values)
+                            ? values.ToArray() : Array.Empty<string>();
+                        if (locations.Length != 1 || string.IsNullOrWhiteSpace(locations[0]) ||
+                            locations[0].Any(c => char.IsControl(c) || char.IsWhiteSpace(c)) || locations[0].Contains("\\") ||
+                            !Uri.TryCreate(new Uri(downloadUrl), locations[0], out Uri? next) ||
+                            (next.Scheme != Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttp))
+                        {
+                            throw new InvalidOperationException("Invalid attachment redirect location.");
+                        }
+                        downloadUrl = next.OriginalString;
+                        if (AttachmentTokenPolicy.GetTrustedMediaOrigin(downloadUrl, serviceUrl) != origin)
+                        {
+                            accessToken = "";
+                        }
+                        continue;
+                    }
 
                     // Failed to download file
                     if (!response.IsSuccessStatusCode)

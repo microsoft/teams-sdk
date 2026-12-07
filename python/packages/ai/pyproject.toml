@@ -1,6 +1,6 @@
 [project]
 name = "teams-ai"
-version = "1.8.2"
+version = "1.8.3"
 description = "SDK focused on building AI based applications for Microsoft Teams."
 readme = "README.md"
 authors = [{ name = "Microsoft", email = "teams@microsoft.com"}]
