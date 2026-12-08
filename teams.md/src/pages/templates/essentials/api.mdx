@@ -1,43 +1,9 @@
 ---
-sidebar_position: 6
-sidebar_label: API Client
-title: API Client
-summary: Overview of the Teams API Client and how to use it to interact with conversations, meetings, and teams in your application.
+title: "API Client"
+unlisted: true
+suppressLanguageIncludeWarning: true
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
+import DocumentationRedirect from '@site/src/components/DocumentationRedirect';
 
-# Teams API Client
-
-Teams has a number of areas that your application has access to via its API. These are all available via the <LanguageInclude section="api-object-name" /> object. Here is a short summary of the different areas:
-
-<LanguageInclude section="api-table" />
-
-An instance of the API client is passed to handlers that can be used to fetch details:
-
-## Example
-
-In this example, we use the API client to fetch the members in a conversation. The <LanguageInclude section="api-object-description" /> object is passed to the activity handler in this case.
-
-<LanguageInclude section="handler-example" />
-
-## Proactive API
-
-It's also possible to access the API client from outside a handler via the app instance. Here we have the same example as above, but we're access the API client via the app instance.
-
-<LanguageInclude section="proactive-example" />
-
-
-## Meetings Example
-
-In this example, we use the API client to get a specific meeting participant's details, such as their role (e.g. Organizer) and whether they are currently in the meeting. Provide the user's AAD Object ID to specify which participant to look up. The `meetingId` and `tenantId` are available from the activity's channel data.
-
-:::note
-To retrieve **all** members of a meeting, use the conversations API as shown in the [example above](#example), since meetings are also conversations.
-:::
-
-<LanguageInclude section="meetings-example" />
-
-Visit [Meeting Events](../in-depth-guides/meeting-events) to learn more about meeting events.
-
+<DocumentationRedirect to="https://learn.microsoft.com/microsoftteams/platform/concepts/sdk-teams-api-client" />

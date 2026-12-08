@@ -1,0 +1,253 @@
+# Exposing Teams to AI Agents (MCP)
+
+:::warning[Our AI libraries are deprecated]
+The Teams SDK has deprecated its own AI libraries — the `@microsoft/teams.ai` packages (`ChatPrompt`, `Model`, and the older `@microsoft/teams.mcp` / `@microsoft/teams.a2a` plugins) — in favor of dedicated AI frameworks. Use the pattern shown in these guides instead: bring the OpenAI SDK (or any framework you like), and wire MCP and A2A directly into your Teams app.
+:::
+
+:::warning[SDK 2.0 AI libraries are deprecated]
+In .NET, use SDK 2.1 and host MCP endpoints alongside your Teams endpoint in the same ASP.NET app. Treat Teams as the interaction channel and MCP as the agent-facing control plane.
+:::
+
+This guide turns your Teams bot into an [MCP](https://modelcontextprotocol.io/introduction) server, enabling external AI agents to interact with users in Teams. Through this server, agents can find users by name, send messages into chats, ask questions, and trigger workflows such as notifications or approvals — turning Teams into a communication surface for agent-to-human interaction.
+
+The bot and the MCP server run in the same process, exposing two HTTP surfaces: `/api/messages` for Teams and `/mcp` for agents.
+
+<img
+  src=McpServerImgUrl
+  alt="Animated screenshot of an AI agent calling the Teams MCP server: it resolves a user by name, sends a notification, then asks a question that lands in the user's Teams chat."
+  style={ width: '100%', maxWidth: 900 }
+/>
+
+The setup uses the official [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) (`FastMCP`) mounted onto the same FastAPI server that hosts the Teams bot.
+
+Full source: [examples/mcp-server](https://github.com/microsoft/teams.py/tree/main/examples/mcp-server).
+
+## Defining a tool
+
+An MCP tool is a function exposed by the server and discoverable by clients. The function signature defines the input schema, the return type defines the output, and the description tells the agent when to use it.
+
+Tools are defined with the `@mcp.tool()` decorator. The function signature defines the input schema, the return type the output, and the docstring the tool description for agent consumption.
+
+```python
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("teams-bot")
+
+@mcp.tool()
+async def echo(message: str) -> str:
+    """Echo back whatever was sent."""
+    return f"You said: {message}"
+```
+
+## Finding users by name
+
+The agent talks in terms of names ("message Mehak about the deploy"), but every other tool needs an **AAD object id**. `find_user` bridges that gap by searching the tenant directory through Microsoft Graph, using the bot's own app identity.
+
+```python
+from msgraph.generated.users.users_request_builder import UsersRequestBuilder
+
+@mcp.tool()
+async def find_user(query: str) -> FindUserResult:
+    """Find users in this tenant by partial name, email, or UPN.
+
+    Returns up to 5 matches with their AAD object ids — pass an id to
+    notify, ask, or request_approval.
+    """
+    graph = app.get_app_graph()
+    params = UsersRequestBuilder.UsersRequestBuilderGetQueryParameters(
+        search=f'"displayName:{query}" OR "userPrincipalName:{query}"',
+        select=["id", "displayName", "userPrincipalName"],
+        top=5,
+    )
+    config = UsersRequestBuilder.UsersRequestBuilderGetRequestConfiguration(query_parameters=params)
+    config.headers.add("ConsistencyLevel", "eventual")
+    result = await graph.users.get(request_configuration=config)
+    matches = [
+        UserMatch(id=u.id, display_name=u.display_name, user_principal_name=u.user_principal_name)
+        for u in (result.value or [])
+        if u.id
+    ]
+    return FindUserResult(matches=matches)
+```
+
+This requires the bot's app registration to have the **`User.ReadBasic.All`** (Microsoft Graph, Application) permission with admin consent granted.
+
+## Sending proactive notifications
+
+A one-way notification needs no response. The tool resolves the user's 1:1 conversation — opening one proactively if the user hasn't messaged the bot — and sends the message.
+
+```python
+@mcp.tool()
+async def notify(user_id: str, message: str) -> NotifyResult:
+    """Send a notification to a Teams user. No response expected."""
+    conversation_id = await _get_or_create_conversation(user_id)
+    await app.send(conversation_id=conversation_id, activity=message)
+    return NotifyResult(notified=True, user_id=user_id)
+```
+
+`_get_or_create_conversation` returns the cached 1:1 conversation id for the user, or opens one proactively via `app.api.conversations.create(...)` if the user hasn't messaged the bot yet.
+
+See [Proactive Messaging](../../essentials/sending-messages/proactive-messaging) for the full story on how Teams handles bot-initiated conversations.
+
+## Asking the user a question
+
+Unlike notifications, questions need a response. The flow is split into two tools: `ask` sends an Adaptive Card with a reply box and returns a `requestId`; `wait_for_reply` blocks until the user submits (or a timeout fires). Recording the pending ask **before** sending the card means a fast reply is never lost.
+
+```python
+@mcp.tool()
+async def ask(user_id: str, question: str) -> AskResult:
+    """Ask a Teams user a question. Returns a request_id — call wait_for_reply with it to get the answer."""
+    conversation_id = await _get_or_create_conversation(user_id)
+    request_id = str(uuid.uuid4())
+    # Record the pending ask BEFORE sending so a fast reply is never lost.
+    pending_asks[request_id] = PendingAsk(user_id=user_id)
+    card = AdaptiveCard(body=[
+        TextBlock(text=question, weight="Bolder", size="Medium", wrap=True),
+        TextInput(id="reply", placeholder="Type your reply...", is_multiline=True, is_required=True),
+    ], actions=[
+        ExecuteAction(title="Send")
+        .with_data(SubmitData("ask_reply", {"request_id": request_id}))
+        .with_associated_inputs("auto"),
+    ])
+    await app.send(conversation_id=conversation_id, activity=card)
+    return AskResult(request_id=request_id)
+
+@mcp.tool()
+async def wait_for_reply(request_id: str, timeout_seconds: int = 30) -> ReplyResult:
+    """Wait for the user's reply to an earlier ask. Blocks up to timeout_seconds (default 30)."""
+    entry = pending_asks.get(request_id)
+    if not entry:
+        raise ValueError(f"No ask found with request_id {request_id}.")
+    if entry.status == "answered":
+        return ReplyResult(status=entry.status, reply=entry.reply)
+    try:
+        await asyncio.wait_for(entry.event.wait(), timeout=float(timeout_seconds))
+    except asyncio.TimeoutError:
+        pass
+    return ReplyResult(status=entry.status, reply=entry.reply)
+```
+
+`PendingAsk` carries its own `asyncio.Event`; `wait_for_reply` parks on it and returns the moment the user submits, or `status="pending"` if the timeout fires first.
+
+The user's typed reply arrives through a card-action handler, which records the answer and wakes up any `wait_for_reply` caller parked on it.
+
+```python
+@app.on_card_action_execute("ask_reply")
+async def handle_ask_reply(ctx: ActivityContext[AdaptiveCardInvokeActivity]) -> AdaptiveCardInvokeResponse:
+    data = ctx.activity.value.action.data
+    request_id = data.get("request_id")
+    reply = data.get("reply") or ""
+    if request_id in pending_asks and pending_asks[request_id].status == "pending":
+        pending_asks[request_id].reply = reply
+        pending_asks[request_id].status = "answered"
+        pending_asks[request_id].event.set()  # wake wait_for_reply
+        return AdaptiveCardActionCardResponse(
+            value=AdaptiveCard(body=[TextBlock(text="Reply recorded", weight="Bolder", color="Good")])
+        )
+    return AdaptiveCardActionMessageResponse(
+        status_code=200, type="application/vnd.microsoft.activity.message",
+        value="Unable to record reply. The ask may be invalid or expired.",
+    )
+```
+
+## Requesting an approval
+
+For decisions that need a clear outcome — approving a deployment, confirming an action — an Adaptive Card with explicit **Approve** / **Reject** buttons is clearer than free text. The shape mirrors the ask flow: `request_approval` returns an `approvalId`, and `wait_for_approval` blocks for the decision.
+
+```python
+@mcp.tool()
+async def request_approval(user_id: str, title: str, description: str) -> ApprovalRequestResult:
+    """Send an approval request to a Teams user. Returns an approval_id."""
+    conversation_id = await _get_or_create_conversation(user_id)
+    approval_id = str(uuid.uuid4())
+    card = AdaptiveCard(body=[
+        TextBlock(text=title, weight="Bolder", size="Large", wrap=True),
+        TextBlock(text=description, wrap=True),
+    ], actions=[
+        ExecuteAction(title="Approve").with_data(
+            SubmitData("approval_response", {"approval_id": approval_id, "decision": "approved"})),
+        ExecuteAction(title="Reject").with_data(
+            SubmitData("approval_response", {"approval_id": approval_id, "decision": "rejected"})),
+    ])
+    pending_approvals[approval_id] = PendingApproval(user_id=user_id)
+    await app.send(conversation_id=conversation_id, activity=card)
+    return ApprovalRequestResult(approval_id=approval_id)
+
+@mcp.tool()
+async def wait_for_approval(approval_id: str, timeout_seconds: int = 30) -> ApprovalResult:
+    """Wait for an approval decision. Returns 'approved', 'rejected', or 'pending' on timeout."""
+    entry = pending_approvals.get(approval_id)
+    if entry is None:
+        raise ValueError(f"No approval found with approval_id {approval_id}.")
+    if entry.status != "pending":
+        return ApprovalResult(approval_id=approval_id, status=entry.status)
+    try:
+        await asyncio.wait_for(entry.event.wait(), timeout=float(timeout_seconds))
+    except asyncio.TimeoutError:
+        pass
+    return ApprovalResult(approval_id=approval_id, status=entry.status)
+```
+
+`wait_for_approval` mirrors `wait_for_reply` — it parks on the approval's event and returns the decision the moment the user clicks, or `"pending"` on timeout.
+
+The user's choice arrives through the same card-action mechanism as the ask flow — the `approval_response` handler records the decision and wakes up any `wait_for_approval` caller.
+
+```python
+@app.on_card_action_execute("approval_response")
+async def handle_approval_response(ctx: ActivityContext[AdaptiveCardInvokeActivity]) -> AdaptiveCardInvokeResponse:
+    data = ctx.activity.value.action.data
+    approval_id = data.get("approval_id")
+    decision = data.get("decision")
+    if (
+        approval_id in pending_approvals
+        and decision in ("approved", "rejected")
+        and pending_approvals[approval_id].status == "pending"
+    ):
+        pending_approvals[approval_id].status = decision
+        pending_approvals[approval_id].event.set()  # wake wait_for_approval
+        color = "Good" if decision == "approved" else "Attention"
+        label = "Approved" if decision == "approved" else "Rejected"
+        return AdaptiveCardActionCardResponse(
+            value=AdaptiveCard(body=[TextBlock(text=label, weight="Bolder", color=color)])
+        )
+    return AdaptiveCardActionMessageResponse(
+        status_code=200, type="application/vnd.microsoft.activity.message",
+        value="Unable to record response. The approval request may be invalid or expired.",
+    )
+```
+
+## Wiring the MCP server into your Teams app
+
+The Teams bot handles `/api/messages`, while the MCP server is mounted on the same HTTP server at `/mcp`.
+
+Register the Teams routes first, then mount the MCP app onto the same FastAPI server.
+
+```python
+
+from microsoft_teams.apps.http.fastapi_adapter import FastAPIAdapter
+
+async def main() -> None:
+    await app.initialize()
+
+    adapter = app.server.adapter
+    assert isinstance(adapter, FastAPIAdapter)
+
+    mcp_http_app = mcp.streamable_http_app()
+    adapter.lifespans.append(mcp_http_app.router.lifespan_context)
+    adapter.app.mount("/mcp", mcp_http_app)
+
+    await app.start()
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+## Testing with MCP Inspector
+
+The easiest way to drive the server before wiring up a real agent is the [MCP Inspector](https://modelcontextprotocol.io/legacy/tools/inspector):
+
+```bash
+npx @modelcontextprotocol/inspector
+```
+
+Set the transport to **Streamable HTTP** and the URL to `http://localhost:3978/mcp`, then connect and call `find_user` → `ask` → `wait_for_reply` to drive a full round-trip with a real Teams user.

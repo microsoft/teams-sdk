@@ -26,9 +26,9 @@ The SDK ships with built-in adapters for common frameworks, but building a custo
 
 The SDK docs cover everything: the adapter interface/protocol, step-by-step integration, and examples of building custom adapters for other frameworks (Restify for TypeScript, Starlette for Python).
 
-**Read the full guide before implementing:**
-- TypeScript: https://microsoft.github.io/teams-sdk/llms_docs/docs_typescript/self-managing-your-server.txt
-- Python: https://microsoft.github.io/teams-sdk/llms_docs/docs_python/self-managing-your-server.txt
+**Before implementing**, use the Learn MCP server's `microsoft_docs_fetch` tool to read [Host web content and manage your agent's HTTP server](https://learn.microsoft.com/microsoftteams/platform/agents-in-teams/host-agent-server), especially "Manage the HTTP server yourself" and the examples for the target language (TypeScript or Python).
+
+If that article is unavailable or does not cover the required framework, find other server-hosting guidance with the [documentation workflow](../SKILL.md#microsoft-learn-documentation).
 
 ## After Integration
 

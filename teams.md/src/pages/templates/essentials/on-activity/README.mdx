@@ -1,74 +1,9 @@
 ---
-sidebar_position: 1
-summary: Guide to handling Teams-specific activities like chat messages, card actions, and installs using the fluent router API.
-title: Listening to Activities
+title: "Listening to Activities"
+unlisted: true
+suppressLanguageIncludeWarning: true
 ---
 
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
-import Language from '@site/src/components/Language';
+import DocumentationRedirect from '@site/src/components/DocumentationRedirect';
 
-# Listening To Activities
-
-An **Activity** is the Teams‑specific payload that flows between the user and your bot.
-Where _events_ describe high‑level happenings inside your app, _activities_ are the raw Teams messages such as chat text, card actions, installs, or invoke calls.
-
-<LanguageInclude section="intro" />
-
-```mermaid
-flowchart LR
-    Teams["Teams"]:::less-interesting
-    Server["App Server"]:::interesting
-    ActivityRouter["Activity Router (app.on())"]:::interesting
-    Handlers["Your Activity Handlers"]:::interesting
-
-    Teams --> |Events| Server
-    Server --> |Activity Event| ActivityRouter
-    ActivityRouter --> |handler invoked| Handlers
-
-    classDef interesting fill:#b1650f,stroke:#333,stroke-width:4px;
-    classDef less-interesting fill:#666,stroke:#333,stroke-width:4px;
-```
-
-Here is an example of a basic message handler:
-
-<LanguageInclude section="basic-example" />
-
-<LanguageInclude section="example-explanation" />
-
-## Slash Commands
-
-Slash commands are manifest-declared commands users run from the compose box. To enable slash commands, set `supportsTargetedMessages: true` in your app manifest (v1.29 or later) under the `bots` section. You can opt in with an explicit command list by declaring specific commands using `commandLists` with `triggers: ["slash"]`, which Teams shows in the slash menu when a user types `/`. Without a command list, users can still invoke your agent via `/agent-name` and provide free-form input.
-
-```json
-{
-  "bots": [
-    {
-      "botId": "{{BOT_ID}}",
-      "scopes": ["personal", "team", "groupChat"],
-      "supportsTargetedMessages": true,
-      "commandLists": [
-        {
-          "scopes": ["team", "groupChat"],
-          "triggers": ["slash"],
-          "commands": [
-            { "title": "Review", "description": "Review a document" }
-          ]
-        }
-      ]
-    }
-  ]
-}
-```
-
-When a user sends a slash command, it appears as a private message visible only to them. Your agent can reply privately or, when appropriate, share a response with the broader group or channel.
-
-Slash commands arrive as normal message activities with the targeted flag set on the activity's recipient object.
-
-<LanguageInclude section="slash-command-example" />
-
-## Activity handler chaining
-
-<LanguageInclude section="activity-handlers-next" />
-
-<LanguageInclude section="activity-reference-footer" />
+<DocumentationRedirect to="https://learn.microsoft.com/microsoftteams/platform/concepts/listening-activities" />

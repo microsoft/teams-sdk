@@ -1,30 +1,9 @@
 ---
-sidebar_position: 2
-sidebar_label: '🗃️ Custom Logger'
-title: '🗃️ Custom Logger'
-summary: Configure custom loggers in your Teams app to control log levels and output destinations.
-languages: ['python', 'typescript']
+title: "🗃️ Custom Logger"
+unlisted: true
+suppressLanguageIncludeWarning: true
 ---
 
-# 🗃️ Custom Logger
+import DocumentationRedirect from '@site/src/components/DocumentationRedirect';
 
-The `App` will provide a default logger, but you can also provide your own.
-The default `Logger` instance will be set to <LanguageInclude section="default-logger" /> from the <LanguageInclude section="package-name" /> package.
-
-<LanguageInclude section="custom-logger-example" />
-
-## Log Levels
-
-<LanguageInclude section="log-levels" />
-
-## Filtering by Logger Name
-
-Each logger is created with a name. You can filter which loggers emit output by providing a name pattern, using `*` as a wildcard.
-
-<LanguageInclude section="pattern-example" />
-
-## Environment Variables
-
-<LanguageInclude section="env-vars" />
-
-<LanguageInclude section="child-logger" />
+<DocumentationRedirect to="https://learn.microsoft.com/microsoftteams/platform/agents-in-teams/agent-observability" />
