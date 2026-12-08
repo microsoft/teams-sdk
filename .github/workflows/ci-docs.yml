@@ -25,8 +25,6 @@ jobs:
           filters: |
             docs:
               - 'teams.md/**'
-              - 'packages/cli/src/commands/**'
-              - 'packages/cli/scripts/generate-command-docs.ts'
               - 'package-lock.json'
               - '.github/workflows/ci-docs.yml'
 
@@ -41,18 +39,9 @@ jobs:
         if: steps.changes.outputs.docs == 'true'
         run: npm ci
 
-      - name: Build CLI (for docs generation)
-        if: steps.changes.outputs.docs == 'true'
-        run: npx turbo build --filter=@microsoft/teams.cli
-
       - name: Test DevBlogs serialization
         if: steps.changes.outputs.docs == 'true'
         run: npm -w teams-md run test:blog
-
-      - name: Generate CLI command docs
-        if: steps.changes.outputs.docs == 'true'
-        working-directory: packages/cli
-        run: npm run docs:generate
 
       - name: Clear build artifacts
         if: steps.changes.outputs.docs == 'true'
