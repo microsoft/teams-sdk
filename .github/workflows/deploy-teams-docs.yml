@@ -9,14 +9,11 @@ on:
       - .github/workflows/deploy-teams-docs.yml
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
+  build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # To push a branch
-      pages: write
-      id-token: write
+      contents: read
+      pages: read
 
     steps:
       - name: Checkout repo
@@ -54,6 +51,15 @@ jobs:
         with:
           path: teams.md/build
 
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
