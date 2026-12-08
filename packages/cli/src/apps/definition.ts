@@ -76,7 +76,7 @@ export function buildDefinitionScopeUpdates<
   } else if (customAgents.some(isSelectedBot)) {
     const remaining = customAgents.filter(agent => !isSelectedBot(agent));
     const updatedAgents = { ...agents, customEngineAgents: remaining.length ? remaining : undefined };
-    agentUpdates.copilotAgents = Object.values(updatedAgents).some(value => value !== undefined)
+    agentUpdates.copilotAgents = Object.values(updatedAgents).some(value => value != null)
       ? updatedAgents : undefined;
   }
   return {

@@ -331,9 +331,10 @@ describe('app definition workflows', () => {
     ]);
   });
 
-  it('removes the block only when the managed bot is its sole declaration', async () => {
+  it.each([undefined, null])('removes the sole managed agent block (declarative agents: %s)', async declarativeAgents => {
     const app = profile();
     app.appProfile.appDetails.applicationManifest.copilotAgents = {
+      declarativeAgents,
       customEngineAgents: [{ type: 'bot', id: 'bot-id' }],
     };
     fetchMock.mockResolvedValueOnce(Response.json(app, { headers: { ETag: '"current"' } }));
