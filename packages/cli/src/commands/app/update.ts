@@ -85,24 +85,16 @@ interface AppUpdateOutput {
   };
 }
 
-async function finalizeColorUpload(
-  token: string,
-  appId: string,
-  uploadError: unknown,
-  version?: string
-): Promise<void> {
-  try {
-    await updateAppDefinition(token, appId,
-      () => version !== undefined ? { version } : {}, { assetsChanged: true });
-  } catch (versionError) {
-    const detail = versionError instanceof Error ? versionError.message : String(versionError);
-    throw new CliError(
-      uploadError instanceof CliError ? uploadError.code : 'API_ERROR',
-      uploadError instanceof Error ? uploadError.message : String(uploadError),
-      `The color icon was uploaded, but version finalization also failed: ${detail}`,
-      uploadError instanceof CliError ? uploadError.statusCode : undefined
-    );
-  }
+function iconUpdateError(error: unknown, stage: string): CliError {
+  const detail = error instanceof Error ? error.message : String(error);
+  const guidance = 'Read the latest app definition and try again. ' +
+    'Icon changes may already be saved; this command was not rolled back.';
+  return new CliError(
+    error instanceof CliError ? error.code : 'API_ERROR',
+    `App update failed during ${stage}. ${detail}`,
+    guidance,
+    error instanceof CliError ? error.statusCode : undefined
+  );
 }
 
 async function addEndpointDomain(token: string, teamsAppId: string, endpoint: string): Promise<void> {
@@ -393,7 +385,12 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
       const outline = outlinePath ? readAndValidateIcon(outlinePath, 32) : undefined;
       if (color) {
         const iconSpinner = createSilentSpinner('Uploading color icon...').start();
-        await uploadIcon(token, app.teamsAppId, 'color', color.buffer);
+        try {
+          await uploadIcon(token, app.teamsAppId, 'color', color.buffer);
+        } catch (error) {
+          iconSpinner.error({ text: 'Color icon upload failed' });
+          throw iconUpdateError(error, 'color icon upload');
+        }
         iconSpinner.success({ text: 'Color icon uploaded' });
       }
       if (outline) {
@@ -402,13 +399,13 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
           await uploadIcon(token, app.teamsAppId, 'outline', outline.buffer);
         } catch (error) {
           iconSpinner.error({ text: 'Outline icon upload failed' });
-          if (color) await finalizeColorUpload(token, app.teamsAppId, error);
-          throw error;
+          throw iconUpdateError(error, 'outline icon upload');
         }
         iconSpinner.success({ text: 'Outline icon uploaded' });
       }
       if (color || outline) {
-        const result = await updateAppDefinition(token, app.teamsAppId, () => ({}), { assetsChanged: true });
+        const result = await updateAppDefinition(token, app.teamsAppId, () => ({}), { assetsChanged: true })
+          .catch((error: unknown) => { throw iconUpdateError(error, 'definition/version update'); });
         appDetails = toAppDetails(result.app);
         logVersionBumpReinstallHint(toDefinitionResult(result));
       } else {
@@ -710,7 +707,12 @@ export const appUpdateCommand = new Command('update')
 
       if (colorIconData) {
         const spinner = createSilentSpinner('Uploading color icon...', silent).start();
-        await uploadIcon(token, appId, 'color', colorIconData.buffer);
+        try {
+          await uploadIcon(token, appId, 'color', colorIconData.buffer);
+        } catch (error) {
+          spinner.error({ text: 'Color icon upload failed' });
+          throw iconUpdateError(error, 'color icon upload');
+        }
         spinner.success({ text: 'Color icon uploaded' });
         allUpdates.colorIcon = true;
       }
@@ -720,8 +722,7 @@ export const appUpdateCommand = new Command('update')
           await uploadIcon(token, appId, 'outline', outlineIconData.buffer);
         } catch (error) {
           spinner.error({ text: 'Outline icon upload failed' });
-          if (colorIconData) await finalizeColorUpload(token, appId, error, options.version);
-          throw error;
+          throw iconUpdateError(error, 'outline icon upload');
         }
         spinner.success({ text: 'Outline icon uploaded' });
         allUpdates.outlineIcon = true;
@@ -752,7 +753,11 @@ export const appUpdateCommand = new Command('update')
             }
           }
           return updates;
-        }, { assetsChanged: Boolean(colorIconData || outlineIconData) });
+        }, { assetsChanged: Boolean(colorIconData || outlineIconData) }).catch((error: unknown) => {
+          spinner.error({ text: 'App details update failed' });
+          if (colorIconData || outlineIconData) throw iconUpdateError(error, 'definition/version update');
+          throw error;
+        });
         versionBumped = result.versionBumped;
         if (versionBumped) {
           allUpdates.version = result.app.appProfile.appDetails.applicationManifest.version ?? '';
