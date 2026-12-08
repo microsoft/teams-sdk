@@ -14,11 +14,11 @@ This skill helps you create and manage Microsoft Teams bots using the Teams Deve
 
 The plugin bundles the Microsoft Learn MCP server (`https://learn.microsoft.com/api/mcp`); no separate Microsoft Docs skill or plugin is required.
 
-1. Fetch the [Teams platform and SDK documentation index](https://learn.microsoft.com/microsoftteams/platform/llms.txt) as plain text using an HTTP/web-fetch tool. This is an article index, not a full SDK reference or a language-specific documentation dump.
-2. Select relevant articles from the index and fetch them with the Learn MCP server's `microsoft_docs_fetch` tool. Remove the `accept=text/markdown` query parameter from index links before passing them to this tool.
-3. If the index does not identify the answer, use `microsoft_docs_search` with the feature, target language, and "Teams SDK" or "Microsoft Teams platform". Prefer results under `learn.microsoft.com/microsoftteams/platform`; use other relevant Learn documentation for dependencies such as Microsoft Graph, identity, and Azure.
+1. Search with the Learn MCP server's `microsoft_docs_search` tool. Include the feature, the target language, and "Teams SDK" or "Microsoft Teams platform". Prefer results under `learn.microsoft.com/microsoftteams/platform`; use other Learn documentation for dependencies such as Microsoft Graph, identity, and Azure.
+2. Before writing code, fetch the most relevant article in full with `microsoft_docs_fetch`. Search results are short excerpts and leave out details such as null checks and setup. Learn pages show C#, TypeScript, and Python side by side; use only the code for the target language.
+3. If search does not find the answer, fetch the [Teams platform and SDK documentation index](https://learn.microsoft.com/microsoftteams/platform/llms.txt) as plain text and pick articles from it. The index is large (about 100 KB), so use it only as a fallback. Remove the `accept=text/markdown` query parameter from index links before passing them to `microsoft_docs_fetch`.
 4. Use examples for the target language and installed SDK version. Do not substitute legacy Bot Framework or Teams AI Library APIs for current Teams SDK APIs. Verify against installed package types/source when an API is unclear.
-5. If a guide has no suitable article, fetch the index and look for the closest relevant guidance, then search with Learn MCP. If no equivalent is confirmed, tell the user rather than inventing a URL or API.
+5. If a guide has no suitable article, search with Learn MCP, then check the index. If no equivalent is confirmed, tell the user rather than inventing a URL or API.
 
 **If Learn MCP is unavailable or a fetch fails:** Explain the limitation. Fetch the index directly and retrieve relevant Learn articles over HTTP with `accept=text/markdown` in the query string (preserving other query parameters). If you cannot retrieve the needed guidance, report what could not be verified. Do not silently fall back to remembered SDK APIs.
 
@@ -152,6 +152,6 @@ teams app list
 
 ## Resources
 
-**Teams platform and SDK documentation:** Fetch the [Microsoft Learn llms.txt index](https://learn.microsoft.com/microsoftteams/platform/llms.txt), then use Learn MCP to search and fetch relevant articles as described in [Microsoft Learn Documentation](#microsoft-learn-documentation).
+**Teams platform and SDK documentation:** Search and fetch Microsoft Learn articles with Learn MCP, as described in [Microsoft Learn Documentation](#microsoft-learn-documentation).
 
 **Development Tunnels:** See the [Bot Infrastructure Setup guide](references/guide-create-bot-infra.md) for devtunnel setup instructions.

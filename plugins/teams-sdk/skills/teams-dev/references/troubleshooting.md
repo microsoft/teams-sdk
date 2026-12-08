@@ -14,7 +14,7 @@ Common errors and solutions for Teams bot infrastructure.
 
 1. Contact your tenant administrator
 2. Request they enable custom app upload
-3. Fetch the [custom app upload documentation](https://learn.microsoft.com/microsoftteams/platform/concepts/build-and-test/prepare-your-o365-tenant#enable-custom-teams-apps-and-configure-custom-app-upload-settings) with the Learn MCP server's `microsoft_docs_fetch` tool. Follow the [documentation workflow](../SKILL.md#microsoft-learn-documentation) if Learn MCP is unavailable.
+3. Give the user the [custom app upload documentation](https://learn.microsoft.com/microsoftteams/platform/concepts/build-and-test/prepare-your-o365-tenant#enable-custom-teams-apps-and-configure-custom-app-upload-settings) link to send to their admin. Fetch it with `microsoft_docs_fetch` only if you need to explain the steps.
 
 **Admin steps:** Admin must enable "Allow interaction with custom apps" in Teams admin center.
 
@@ -116,4 +116,4 @@ teams app bot get <teamsAppId>
 If your issue isn't listed here:
 1. Check the command's error message for specific guidance
 2. Verify prerequisites are met (authentication, CLI version, etc.)
-3. Fetch the [Microsoft Learn llms.txt index](https://learn.microsoft.com/microsoftteams/platform/llms.txt), then use the Learn MCP server's `microsoft_docs_fetch` tool to read relevant articles for your language. Use `microsoft_docs_search` with the error and SDK feature if the index does not identify an answer. Follow the [documentation workflow](../SKILL.md#microsoft-learn-documentation) for fallback retrieval.
+3. Look up the error and SDK feature with the [documentation workflow](../SKILL.md#microsoft-learn-documentation).

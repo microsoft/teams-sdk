@@ -151,7 +151,7 @@ Look for `installLink` in the output and open it in your browser.
 
 The scaffolded project's entry point (`src/index.ts` for TypeScript, `src/main.py` for Python) contains inline message handlers. Customize your bot by editing these handlers directly.
 
-For code patterns, API reference, and advanced features (adaptive cards, AI integration, dialogs, proactive messaging, etc.), fetch the [Microsoft Learn llms.txt index](https://learn.microsoft.com/microsoftteams/platform/llms.txt). Select articles for the target language and fetch them with the Learn MCP server's `microsoft_docs_fetch` tool; use `microsoft_docs_search` to find additional guidance. Follow the [documentation workflow](../SKILL.md#microsoft-learn-documentation), including its fallback if Learn MCP is unavailable.
+For code patterns, API reference, and advanced features (adaptive cards, AI integration, dialogs, proactive messaging, etc.), use the [documentation workflow](../SKILL.md#microsoft-learn-documentation) for the target language.
 
 **Important:** This SDK is NOT Bot Framework. Do not use `TurnContext`, `context.sendActivity()`, or other Bot Framework patterns. The SDK uses its own event-driven API — see the docs above for correct patterns.
 

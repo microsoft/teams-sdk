@@ -28,7 +28,7 @@ The SDK docs cover everything: the adapter interface/protocol, step-by-step inte
 
 **Before implementing**, use the Learn MCP server's `microsoft_docs_fetch` tool to read [Host web content and manage your agent's HTTP server](https://learn.microsoft.com/microsoftteams/platform/agents-in-teams/host-agent-server), especially "Manage the HTTP server yourself" and the examples for the target language (TypeScript or Python).
 
-If that article is unavailable or does not cover the required framework, fetch the [Microsoft Learn llms.txt index](https://learn.microsoft.com/microsoftteams/platform/llms.txt) and look for relevant server-hosting guidance. Follow the [documentation workflow](../SKILL.md#microsoft-learn-documentation) for search and fallback retrieval.
+If that article is unavailable or does not cover the required framework, find other server-hosting guidance with the [documentation workflow](../SKILL.md#microsoft-learn-documentation).
 
 ## After Integration
 
