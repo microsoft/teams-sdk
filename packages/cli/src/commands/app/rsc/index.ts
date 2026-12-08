@@ -20,6 +20,7 @@ import {
   addRscPermissions,
   removeRscPermissions,
   setRscPermissions,
+  applyRscPermissionChanges,
   type SetRscPermissionsResult,
 } from './actions.js';
 
@@ -176,30 +177,26 @@ async function editScopePermissions(
   const currentScopeKeys = new Set(currentScopePerms.map((p) => `${p.name}|${p.type}`));
 
   const toAdd = selected.filter((p) => !currentScopeKeys.has(`${p.name}|${p.type}`));
-  const toRemoveKeys = new Set([...currentScopeKeys].filter((key) => !selectedKeys.has(key)));
+  const toRemove = currentScopePerms.filter(permission => !selectedKeys.has(`${permission.name}|${permission.type}`));
 
-  if (toAdd.length === 0 && toRemoveKeys.size === 0) {
+  if (toAdd.length === 0 && toRemove.length === 0) {
     logger.info(pc.dim('No changes.'));
     return;
   }
 
-  const approved = await confirmPermissionUpdate(toAdd.length, toRemoveKeys.size);
+  const approved = await confirmPermissionUpdate(toAdd.length, toRemove.length);
   if (!approved) {
     logger.info(pc.dim('No changes made.'));
     return;
   }
 
-  // Atomic update: keep non-scope perms + selected scope perms
-  const otherScopePerms = current.filter((p) => !p.name.endsWith(scopeSuffix));
-  const finalPerms = [...otherScopePerms, ...selected];
-
   const updateSpinner = createSilentSpinner('Updating RSC permissions...').start();
-  const updateResult = await setRscPermissions(token, teamsAppId, finalPerms);
+  const updateResult = await applyRscPermissionChanges(token, teamsAppId, toAdd, toRemove);
 
   const parts: string[] = [];
-  if (toAdd.length > 0) parts.push(`added ${toAdd.length}`);
-  if (toRemoveKeys.size > 0) parts.push(`removed ${toRemoveKeys.size}`);
-  updateSpinner.success({ text: `RSC permissions updated (${parts.join(', ')}).` });
+  if (updateResult.diff.added.length > 0) parts.push(`added ${updateResult.diff.added.length}`);
+  if (updateResult.diff.removed.length > 0) parts.push(`removed ${updateResult.diff.removed.length}`);
+  updateSpinner.success({ text: parts.length ? `RSC permissions updated (${parts.join(', ')}).` : 'No changes needed.' });
   logVersionBumpReinstallHint(updateResult);
 }
 

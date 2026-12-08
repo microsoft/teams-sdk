@@ -143,10 +143,25 @@ export async function removeRscPermissions(
   return { removed, notFound, updateResult };
 }
 
-/**
- * Set the exact RSC permissions for an app (atomic replace).
- * Used by the interactive scope editor to apply the diff in a single API call.
- */
+/** Apply only explicit interactive edits to the latest permissions. */
+export async function applyRscPermissionChanges(
+  token: string,
+  teamsAppId: string,
+  added: RscPermissionEntry[],
+  removed: RscPermissionEntry[]
+): Promise<SetRscPermissionsResult> {
+  const removedKeys = new Set(removed.map(permKey));
+  let diff: RscDiffResult = { added: [], removed: [], unchanged: [], final: [] };
+  const result = await updateAppDefinition(token, teamsAppId, manifest => {
+    const current = manifest.authorization?.permissions?.resourceSpecific ?? [];
+    const desired = [...current.filter(permission => !removedKeys.has(permKey(permission))), ...added];
+    diff = diffRscPermissions(current, desired);
+    return diff.added.length || diff.removed.length ? buildAuthorizationUpdate(manifest, diff.final) : {};
+  });
+  return { ...toDefinitionResult(result), diff };
+}
+
+/** Set the exact RSC permissions for an app (conditional full replacement). */
 export async function setRscPermissions(
   token: string,
   teamsAppId: string,

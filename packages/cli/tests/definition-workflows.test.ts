@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppProfileResponse, ManifestPatchOperation } from '../src/apps/types.js';
+import type { AppProfileResponse, ManifestPatchOperation, RscPermissionEntry } from '../src/apps/types.js';
 import type { Command } from 'commander';
 import { showBasicInfoEditor } from '../src/apps/basic-info.js';
 import { toAppDetails } from '../src/apps/api.js';
@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   info: vi.fn(),
   select: vi.fn(),
   input: vi.fn(),
+  checkbox: vi.fn(),
+  confirm: vi.fn(),
 }));
 vi.mock('../src/utils/icon.js', () => ({
   readAndValidateIcon: () => ({ buffer: Buffer.from('image-bytes') }),
@@ -20,8 +22,9 @@ vi.mock('../src/auth/index.js', () => ({
   getTokenSilent: async () => 'app-token',
   teamsDevPortalScopes: ['https://dev.teams.microsoft.com/AppDefinitions.ReadWrite'],
 }));
-vi.mock('@inquirer/prompts', () => ({
-  select: mocks.select, input: mocks.input, checkbox: vi.fn(), search: vi.fn(),
+vi.mock('@inquirer/prompts', async importOriginal => ({
+  ...await importOriginal<typeof import('@inquirer/prompts')>(),
+  select: mocks.select, input: mocks.input, checkbox: mocks.checkbox, confirm: mocks.confirm, search: vi.fn(),
 }));
 vi.mock('../src/utils/logger.js', () => ({
   logger: { info: mocks.info, warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -196,6 +199,72 @@ describe('app definition workflows', () => {
     const result = await setRscPermissions('app-token', 'resource-id', [permission], { catalogOnly: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(result.diff).toEqual({ added: [permission], removed: [], unchanged: [], final: [permission] });
+  });
+
+  describe('interactive RSC concurrency', () => {
+    const keep: RscPermissionEntry = { name: 'TeamSettings.ReadWrite.Group', type: 'Application' };
+    const remove: RscPermissionEntry = { name: 'ChannelMessage.Read.Group', type: 'Application' };
+    const add: RscPermissionEntry = { name: 'TeamMember.Read.Group', type: 'Application' };
+
+    async function edit(
+      initial: RscPermissionEntry[],
+      fresh: RscPermissionEntry[],
+      selected: RscPermissionEntry[]
+    ): Promise<void> {
+      const displayed = profile();
+      displayed.appProfile.appDetails.applicationManifest.authorization = {
+        permissions: { resourceSpecific: initial.map(permission => ({ ...permission })) },
+      };
+      const latest = profile();
+      latest.appProfile.appDetails.applicationManifest.authorization = {
+        permissions: { resourceSpecific: fresh.map(permission => ({ ...permission })), orgWide: ['preserve'] },
+      };
+      fetchMock
+        .mockResolvedValueOnce(Response.json(displayed))
+        .mockResolvedValueOnce(Response.json(latest, { headers: { ETag: '"current"' } }));
+      mocks.select.mockResolvedValueOnce('Team').mockResolvedValueOnce('back');
+      mocks.checkbox.mockResolvedValueOnce(selected);
+      mocks.confirm.mockResolvedValueOnce(true);
+      const { showRscMenu } = await import('../src/commands/app/rsc/index.js');
+      await showRscMenu({
+        teamsAppId: 'resource-id', appId: 'manifest-id', appName: 'Test',
+        version: '1.0.0', updatedAt: null,
+      }, 'app-token');
+    }
+
+    it.each([
+      { name: 'ChatMessage.Read.Chat', type: 'Application' as const },
+      { name: 'CustomPermission.Group', type: 'Application' as const },
+      { name: 'ChannelMessage.Read.Group', type: 'Delegated' as const },
+    ])('preserves a concurrent addition of $name / $type', async concurrent => {
+      await edit([keep, remove], [keep, remove, concurrent], [keep, add]);
+      expect(operations).toContainEqual({
+        op: 'replace', path: '/applicationManifest/authorization/permissions/resourceSpecific',
+        value: [keep, concurrent, add],
+      });
+      expect(operations.some(operation => operation.path.endsWith('/orgWide'))).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not restore an unchanged selection removed concurrently', async () => {
+      await edit([keep, remove], [remove], [keep, add]);
+      expect(operations).toContainEqual({
+        op: 'replace', path: '/applicationManifest/authorization/permissions/resourceSpecific',
+        value: [add],
+      });
+    });
+
+    it('does not PATCH when another editor already applied the selected delta', async () => {
+      await edit([keep, remove], [keep, add], [keep, add]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(operations).toEqual([]);
+    });
+
+    it('does not write or reread when the selection is unchanged', async () => {
+      await edit([keep], [keep, add], [keep]);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(operations).toEqual([]);
+    });
   });
 
   it('adds personal scope and the Copilot declaration together', async () => {
