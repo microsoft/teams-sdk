@@ -14,7 +14,7 @@ Common errors and solutions for Teams bot infrastructure.
 
 1. Contact your tenant administrator
 2. Request they enable custom app upload
-3. Reference documentation: https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/build-and-test/prepare-your-o365-tenant#enable-custom-teams-apps-and-configure-custom-app-upload-settings
+3. Give the user the [custom app upload documentation](https://learn.microsoft.com/microsoftteams/platform/concepts/build-and-test/prepare-your-o365-tenant#enable-custom-teams-apps-and-configure-custom-app-upload-settings) link to send to their admin. Fetch it with `microsoft_docs_fetch` only if you need to explain the steps.
 
 **Admin steps:** Admin must enable "Allow interaction with custom apps" in Teams admin center.
 
@@ -116,7 +116,4 @@ teams app bot get <teamsAppId>
 If your issue isn't listed here:
 1. Check the command's error message for specific guidance
 2. Verify prerequisites are met (authentication, CLI version, etc.)
-3. Consult the Teams SDK docs for your language:
-   - TypeScript: https://microsoft.github.io/teams-sdk/llms_docs/llms_typescript.txt
-   - Python: https://microsoft.github.io/teams-sdk/llms_docs/llms_python.txt
-   - C#: https://microsoft.github.io/teams-sdk/llms_docs/llms_csharp.txt
+3. Look up the error and SDK feature with the [documentation workflow](../SKILL.md#microsoft-learn-documentation).
