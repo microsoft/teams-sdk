@@ -1,0 +1,91 @@
+# Code Basics
+
+After following the guidance in [the quickstart](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/quickstart.txt) to create your first Teams application, let's review its structure and key components. This knowledge can help you build more complex applications as you progress.
+
+## Project Structure
+
+When you create a new Teams application, it generates a directory with this basic structure:
+
+```
+quote-agent/
+├── src
+    ├── main.py       # Main application code
+```
+
+- **src/**: Contains the main application code. The `main.py` file is the entry point for your application.
+
+## Core Components
+
+Let's break down the simple application from the [quickstart](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/quickstart.txt) into its core components.
+
+### The App Class
+
+The heart of an application is the `App` class. This class handles all incoming activities and manages the application's lifecycle. It also acts as a way to host your application service.
+
+```python title="src/main.py"
+from microsoft_teams.api import MessageActivity, TypingActivityInput
+from microsoft_teams.apps import ActivityContext, App
+
+app = App()
+
+```
+The app configuration includes a variety of options that allow you to customize its behavior, including controlling the underlying server, authentication, and other settings.
+
+### Plugins
+
+.
+Plugins are a core part of the Teams SDK. They allow you to hook into various lifecycles of the application. The lifecycles include server events (start, stop, initialize, etc.), and also Teams Activity events (on_activity, on_activity_sent, etc.)
+
+### Message Handling
+
+Teams applications respond to various types of activities. The most basic is handling messages:
+
+```python title="src/main.py"
+@app.on_message
+async def handle_message(ctx: ActivityContext[MessageActivity]):
+    await ctx.reply(TypingActivityInput())
+
+    if "reply" in ctx.activity.text.lower():
+        await ctx.reply("Hello! How can I assist you today?")
+    else:
+        await ctx.send(f"You said '{ctx.activity.text}'")
+```
+
+This code:
+
+1. Listens for all incoming messages using `app.on_message`
+2. Sends a typing indicator, which renders as an animated ellipsis (…) in the chat.
+3. Responds by echoing back the received message if any other text aside from "reply" is sent.
+
+:::info
+Python uses type hints for better development experience. You can change the activity handler to different supported activities, and the type system will provide appropriate hints and validation.
+:::
+
+### Application Lifecycle
+
+Your application starts when you run:
+
+```python
+if __name__ == "__main__":
+    asyncio.run(app.start())
+```
+
+This code initializes your application server and, when configured for Teams, also authenticates it to be ready for sending and receiving messages.
+
+## Next Steps
+
+Now that you understand the basic structure of your Teams application, you're ready to [run it in Teams](https://microsoft.github.io/teams-sdk/llms_docs/docs_python/running-in-teams.txt). You'll use the Teams Developer CLI to register your bot and sideload it into Teams.
+
+After that, you can:
+
+- Add more activity handlers for different types of interactions. See [Listening to Activities](../essentials/on-activity) for more details.
+- Integrate with external services using the [API Client](../essentials/api).
+- Add interactive [cards](../in-depth-guides/adaptive-cards) and [dialogs](../in-depth-guides/dialogs).
+
+Continue on to the next page to learn about these advanced features.
+
+## Other Resources
+
+- [Essentials](../essentials)
+- [Teams concepts](/teams)
+- [Teams developer tools](/developer-tools)

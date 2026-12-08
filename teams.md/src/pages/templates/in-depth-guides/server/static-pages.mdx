@@ -1,20 +1,9 @@
 ---
-sidebar_position: 1
-sidebar_label: Static Pages
-title: Static Pages
-summary: Shows how to host web apps.
+title: "Static Pages"
+unlisted: true
+suppressLanguageIncludeWarning: true
 ---
 
-# Static Pages
+import DocumentationRedirect from '@site/src/components/DocumentationRedirect';
 
-The `App` class lets you host web apps in the agent. This is useful for an efficient inner loop — you can build, deploy, and sideload both an agent and a Tab app inside Teams in a single step. It's also useful in production, since it makes it straightforward to host a simple experience such as an agent configuration page or a Dialog.
-
-To host a static tab web app, call the <LanguageInclude section="method-name" /> function and provide an app name and a path to a folder containing an `index.html` file to be served up.
-
-<LanguageInclude section="code-example" />
-
-This registers a route that is hosted at <LanguageInclude section="route-pattern" />.
-
-## Additional resources
-
-<LanguageInclude section="additional-resources" />
+<DocumentationRedirect to="https://learn.microsoft.com/microsoftteams/platform/agents-in-teams/host-agent-server" />
