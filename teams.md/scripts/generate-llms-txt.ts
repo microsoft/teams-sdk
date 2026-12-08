@@ -1,13 +1,22 @@
 #!/usr/bin/env node
 
+/**
+ * Disabled: generated LLM docs on this site are retired; keep the implementation for reference.
+ */
+
 import * as fs from 'fs';
 import * as path from 'path';
+import pc from 'picocolors';
+import { logger } from '../../packages/cli/src/utils/logger.js';
 
 import { collectFiles, getHierarchicalFiles } from './lib/file-collector';
 import { processContent } from './lib/content-processor';
 import { FrontmatterParser } from './lib/frontmatter-parser';
 import { LANGUAGES, Language, LANGUAGE_NAMES } from '../src/constants/languages';
 import readFileUtf8Normalized from '../src/utils/readFileUtf8Normalized';
+
+logger.warn(pc.yellow('Warning: llms.txt files for this site are frozen and will eventually be removed. No documentation files were changed.'));
+process.exit(0);
 
 const LANGUAGE_SPECIFIC_TIPS: Record<Language, string[]> = {
     typescript: [
