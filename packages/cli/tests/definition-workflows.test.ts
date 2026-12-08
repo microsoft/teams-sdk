@@ -209,6 +209,69 @@ describe('app definition workflows', () => {
     }));
   });
 
+  it.each([
+    { scopes: 'personal,team', agents: { declarativeAgents: [{ id: 'agents/declarative.json' }] } },
+    { scopes: 'personal,team', agents: {
+      customEngineAgents: [{ type: 'bot', id: 'another-bot', functionsAs: 'agent' }],
+    } },
+    { scopes: 'personal,copilot', agents: {
+      declarativeAgents: [{ id: 'agents/declarative.json' }],
+      customEngineAgents: [
+        { type: 'bot', id: 'bot-id', disclaimers: { text: 'Keep me' }, functionsAs: 'agent' },
+        { type: 'bot', id: 'another-bot', agenticUserTemplateId: 'template-id' },
+      ],
+    } },
+  ])('does not rewrite unrelated or already configured agents for $scopes', async ({ scopes, agents }) => {
+    const app = profile();
+    app.appProfile.appDetails.applicationManifest.copilotAgents = agents;
+    fetchMock.mockResolvedValueOnce(Response.json(app, { headers: { ETag: '"current"' } }));
+    await appUpdateCommand.parseAsync(['resource-id', '--scopes', scopes, '--json'], { from: 'user' });
+    expect(operations.some(operation => operation.path.startsWith('/applicationManifest/copilotAgents'))).toBe(false);
+    expect(app.appProfile.appDetails.applicationManifest.copilotAgents).toEqual(agents);
+  });
+
+  it('adds only the selected bot alongside existing agent declarations', async () => {
+    const app = profile();
+    const sibling = { type: 'other', id: 'bot-id', functionsAs: 'agent' };
+    app.appProfile.appDetails.applicationManifest.copilotAgents = {
+      declarativeAgents: [{ id: 'agents/declarative.json' }], customEngineAgents: [sibling],
+    };
+    fetchMock.mockResolvedValueOnce(Response.json(app, { headers: { ETag: '"current"' } }));
+    await appUpdateCommand.parseAsync(['resource-id', '--scopes', 'copilot', '--json'], { from: 'user' });
+    expect(operations.filter(operation => operation.path.startsWith('/applicationManifest/copilotAgents'))).toEqual([
+      { op: 'replace', path: '/applicationManifest/copilotAgents/customEngineAgents',
+        value: [sibling, { type: 'bot', id: 'bot-id' }] },
+    ]);
+  });
+
+  it.each([true, false])('removes only the selected bot when disabling Copilot (has sibling: %s)', async hasSibling => {
+    const app = profile();
+    const sibling = { type: 'bot', id: 'another-bot', functionsAs: 'agent' };
+    app.appProfile.appDetails.applicationManifest.copilotAgents = {
+      declarativeAgents: [{ id: 'agents/declarative.json' }],
+      customEngineAgents: [{ type: 'bot', id: 'BOT-ID', disclaimers: { text: 'Managed bot' } },
+        ...(hasSibling ? [sibling] : [])],
+      futureMetadata: { keep: true },
+    };
+    fetchMock.mockResolvedValueOnce(Response.json(app, { headers: { ETag: '"current"' } }));
+    await appUpdateCommand.parseAsync(['resource-id', '--scopes', 'personal,team', '--json'], { from: 'user' });
+    expect(operations.filter(operation => operation.path.startsWith('/applicationManifest/copilotAgents'))).toEqual([
+      hasSibling
+        ? { op: 'replace', path: '/applicationManifest/copilotAgents/customEngineAgents', value: [sibling] }
+        : { op: 'remove', path: '/applicationManifest/copilotAgents/customEngineAgents' },
+    ]);
+  });
+
+  it('removes the block only when the managed bot is its sole declaration', async () => {
+    const app = profile();
+    app.appProfile.appDetails.applicationManifest.copilotAgents = {
+      customEngineAgents: [{ type: 'bot', id: 'bot-id' }],
+    };
+    fetchMock.mockResolvedValueOnce(Response.json(app, { headers: { ETag: '"current"' } }));
+    await appUpdateCommand.parseAsync(['resource-id', '--scopes', 'personal,team', '--json'], { from: 'user' });
+    expect(operations).toContainEqual({ op: 'remove', path: '/applicationManifest/copilotAgents' });
+  });
+
   it('uploads both icons then applies definition changes with one version bump', async () => {
     await appUpdateCommand.parseAsync([
       'resource-id', '--name', 'New name', '--color-icon', 'color.png', '--outline-icon', 'outline.png', '--json',

@@ -226,8 +226,31 @@ describe('buildDefinitionScopeUpdates', () => {
   });
 
   it('removes copilotAgents block when copilot scope is removed', async () => {
-    const updates = buildDefinitionScopeUpdates(baseApp, ['personal', 'team']);
+    const updates = buildDefinitionScopeUpdates({
+      ...baseApp,
+      copilotAgents: { customEngineAgents: [{ type: 'bot', id: 'test-bot-id' }] },
+    }, ['personal', 'team']);
+    expect(updates).toHaveProperty('copilotAgents');
     expect(updates.copilotAgents).toBeUndefined();
+  });
+
+  it('does not request agent deletion when the app has no Copilot declarations', () => {
+    expect(buildDefinitionScopeUpdates(baseApp, ['personal', 'team'])).not.toHaveProperty('copilotAgents');
+  });
+
+  it('does not mutate existing agent lists while enabling or disabling Copilot', () => {
+    const app = {
+      ...baseApp,
+      copilotAgents: {
+        declarativeAgents: [{ id: 'agents/declarative.json' }],
+        customEngineAgents: [{ type: 'bot', id: 'other-bot', functionsAs: 'agent' }],
+      },
+    };
+    const original = structuredClone(app);
+    const enabled = buildDefinitionScopeUpdates(app, ['copilot']);
+    const disabled = buildDefinitionScopeUpdates({ ...app, ...enabled }, ['personal', 'team']);
+    expect(app).toEqual(original);
+    expect(disabled.copilotAgents).toEqual(original.copilotAgents);
   });
 
   it('auto-includes personal when copilot is selected without it', async () => {

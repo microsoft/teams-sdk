@@ -1,6 +1,6 @@
 import { toAppDetails, type UpdateAppDetailsResult } from './api.js';
 import { syncBotStaticTabs, type BotScope } from './manifest.js';
-import type { AppDefinitionUpdateResult, AppDetails, ManifestUpdates } from './types.js';
+import type { AppDefinitionUpdateResult, AppDetails, ManifestCopilotAgents, ManifestUpdates } from './types.js';
 
 export type AppDefinitionFields = Partial<Pick<AppDetails,
   'shortName' | 'longName' | 'shortDescription' | 'longDescription' | 'version'
@@ -45,24 +45,44 @@ export function buildDefinitionScopeUpdates<
   TBot extends { botId: string; scopes?: string[] | null },
   TTab extends { entityId: string },
 >(
-  manifest: { bots?: readonly TBot[] | null; staticTabs?: readonly TTab[] | null },
+  manifest: {
+    bots?: readonly TBot[] | null;
+    staticTabs?: readonly TTab[] | null;
+    copilotAgents?: ManifestCopilotAgents | null;
+  },
   requestedScopes: BotScope[]
 ): {
   bots?: TBot[];
   staticTabs?: Array<TTab | { entityId: string; scopes: string[] }>;
-  copilotAgents?: { customEngineAgents: Array<{ type: string; id: string }> };
+  copilotAgents?: ManifestCopilotAgents;
 } {
   const bot = manifest.bots?.[0];
   if (!bot || !requestedScopes.length) return {};
   const scopes: BotScope[] = requestedScopes.includes('copilot') && !requestedScopes.includes('personal')
     ? ['personal', ...requestedScopes] : [...requestedScopes];
   const tabs = syncBotStaticTabs(manifest.staticTabs, scopes);
+  const agentUpdates: { copilotAgents?: ManifestCopilotAgents } = {};
+  const agents = manifest.copilotAgents;
+  const customAgents = agents?.customEngineAgents ?? [];
+  const isSelectedBot = (agent: typeof customAgents[number]): boolean =>
+    agent.type === 'bot' && agent.id.toLowerCase() === bot.botId.toLowerCase();
+  if (scopes.includes('copilot')) {
+    if (!customAgents.some(isSelectedBot)) {
+      agentUpdates.copilotAgents = {
+        ...agents,
+        customEngineAgents: [...customAgents, { type: 'bot', id: bot.botId }],
+      };
+    }
+  } else if (customAgents.some(isSelectedBot)) {
+    const remaining = customAgents.filter(agent => !isSelectedBot(agent));
+    const updatedAgents = { ...agents, customEngineAgents: remaining.length ? remaining : undefined };
+    agentUpdates.copilotAgents = Object.values(updatedAgents).some(value => value !== undefined)
+      ? updatedAgents : undefined;
+  }
   return {
     bots: manifest.bots?.map((entry, index) => index === 0 ? { ...entry, scopes } : entry),
     ...(manifest.staticTabs || tabs.length ? { staticTabs: tabs } : {}),
-    copilotAgents: scopes.includes('copilot')
-      ? { customEngineAgents: [{ type: 'bot', id: bot.botId }] }
-      : undefined,
+    ...agentUpdates,
   };
 }
 
