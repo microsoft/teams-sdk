@@ -1,5 +1,6 @@
 import { toAppDetails, type UpdateAppDetailsResult } from './api.js';
 import { syncBotStaticTabs, type BotScope } from './manifest.js';
+import { CliError } from '../utils/errors.js';
 import type { AppDefinitionUpdateResult, AppDetails, ManifestCopilotAgents, ManifestUpdates } from './types.js';
 
 export type AppDefinitionFields = Partial<Pick<AppDetails,
@@ -68,6 +69,10 @@ export function buildDefinitionScopeUpdates<
     agent.type === 'bot' && agent.id.toLowerCase() === bot.botId.toLowerCase();
   if (scopes.includes('copilot')) {
     if (!customAgents.some(isSelectedBot)) {
+      if (Array.isArray(agents?.declarativeAgents) && agents.declarativeAgents.length > 0) {
+        throw new CliError('VALIDATION_CONFLICT',
+          'Cannot enable Copilot scope for this bot because the app already contains a declarative agent. Keep the existing declarative agent and omit Copilot from this bot’s scopes, or use a separate Teams app for the custom-engine agent.');
+      }
       agentUpdates.copilotAgents = {
         ...agents,
         customEngineAgents: [...customAgents, { type: 'bot', id: bot.botId }],

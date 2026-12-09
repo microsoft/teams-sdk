@@ -299,17 +299,36 @@ describe('app definition workflows', () => {
     expect(app.appProfile.appDetails.applicationManifest.copilotAgents).toEqual(agents);
   });
 
-  it('adds only the selected bot alongside existing agent declarations', async () => {
+  it('rejects adding Copilot to a declarative-agent app without writing', async () => {
     const app = profile();
-    const sibling = { type: 'other', id: 'bot-id', functionsAs: 'agent' };
     app.appProfile.appDetails.applicationManifest.copilotAgents = {
-      declarativeAgents: [{ id: 'agents/declarative.json' }], customEngineAgents: [sibling],
+      declarativeAgents: [{ id: 'existing', file: 'agents/declarative.json' }],
+    };
+    const original = structuredClone(app);
+    fetchMock.mockResolvedValueOnce(Response.json(app, { headers: { ETag: '"current"' } }));
+    const { updateAppDefinition } = await import('../src/apps/api.js');
+    const { buildDefinitionScopeUpdates } = await import('../src/apps/definition.js');
+    await expect(updateAppDefinition('app-token', 'resource-id',
+      manifest => buildDefinitionScopeUpdates(manifest, ['copilot'])))
+      .rejects.toMatchObject({
+        code: 'VALIDATION_CONFLICT',
+        message: 'Cannot enable Copilot scope for this bot because the app already contains a declarative agent. Keep the existing declarative agent and omit Copilot from this bot’s scopes, or use a separate Teams app for the custom-engine agent.',
+      });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(operations).toEqual([]);
+    expect(app).toEqual(original);
+  });
+
+  it('allows adding Copilot when existing agent lists are null or empty', async () => {
+    const app = profile();
+    app.appProfile.appDetails.applicationManifest.copilotAgents = {
+      declarativeAgents: null, customEngineAgents: [],
     };
     fetchMock.mockResolvedValueOnce(Response.json(app, { headers: { ETag: '"current"' } }));
     await appUpdateCommand.parseAsync(['resource-id', '--scopes', 'copilot', '--json'], { from: 'user' });
     expect(operations.filter(operation => operation.path.startsWith('/applicationManifest/copilotAgents'))).toEqual([
       { op: 'replace', path: '/applicationManifest/copilotAgents/customEngineAgents',
-        value: [sibling, { type: 'bot', id: 'bot-id' }] },
+        value: [{ type: 'bot', id: 'bot-id' }] },
     ]);
   });
 

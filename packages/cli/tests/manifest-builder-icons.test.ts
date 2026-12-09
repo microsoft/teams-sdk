@@ -242,15 +242,16 @@ describe('buildDefinitionScopeUpdates', () => {
     const app = {
       ...baseApp,
       copilotAgents: {
-        declarativeAgents: [{ id: 'agents/declarative.json' }],
-        customEngineAgents: [{ type: 'bot', id: 'other-bot', functionsAs: 'agent' }],
+        declarativeAgents: null,
+        customEngineAgents: [{ type: 'bot', id: 'TEST-BOT-ID', functionsAs: 'agent' }],
       },
     };
     const original = structuredClone(app);
     const enabled = buildDefinitionScopeUpdates(app, ['copilot']);
     const disabled = buildDefinitionScopeUpdates({ ...app, ...enabled }, ['personal', 'team']);
     expect(app).toEqual(original);
-    expect(disabled.copilotAgents).toEqual(original.copilotAgents);
+    expect(enabled).not.toHaveProperty('copilotAgents');
+    expect(disabled).toHaveProperty('copilotAgents', undefined);
   });
 
   it('auto-includes personal when copilot is selected without it', async () => {
