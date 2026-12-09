@@ -319,6 +319,32 @@ describe('app definition workflows', () => {
     expect(app).toEqual(original);
   });
 
+  it.each([
+    ['--color-icon', 'color.png'],
+    ['--endpoint', 'https://example.com/api/messages'],
+    ['--messaging-mode', 'socket'],
+  ])('rejects incompatible Copilot scopes before mutating %s', async (flag, value) => {
+    const app = profile();
+    app.appProfile.appDetails.applicationManifest.copilotAgents = {
+      declarativeAgents: [{ id: 'existing', file: 'agents/declarative.json' }],
+    };
+    fetchMock.mockResolvedValueOnce(Response.json(app, { headers: { ETag: '"current"' } }));
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit'); });
+    try {
+      await expect(appUpdateCommand.parseAsync([
+        'resource-id', '--scopes', 'copilot', flag, value, '--json',
+      ], { from: 'user' })).rejects.toThrow('exit');
+      expect(mocks.outputJson).toHaveBeenCalledWith({
+        ok: false,
+        error: {
+          code: 'VALIDATION_CONFLICT',
+          message: expect.stringContaining('app already contains a declarative agent'),
+        },
+      });
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(baseUrl, expect.objectContaining({ method: 'GET' }));
+    } finally { exit.mockRestore(); }
+  });
+
   it('allows adding Copilot when existing agent lists are null or empty', async () => {
     const app = profile();
     app.appProfile.appDetails.applicationManifest.copilotAgents = {

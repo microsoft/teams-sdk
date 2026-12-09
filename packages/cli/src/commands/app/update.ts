@@ -577,11 +577,16 @@ export const appUpdateCommand = new Command('update')
       }
 
       // Scripting mode: apply all mutation flags
-      const needsScopePrecheck = options.scopes !== undefined && Boolean(colorIconData || outlineIconData);
-      const app = options.endpoint || messagingMode !== undefined || needsScopePrecheck
-        ? toAppDetails((await fetchAppProfile(token, appId)).app) : undefined;
-      if (needsScopePrecheck && !app?.bots?.length) {
-        throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
+      const needsScopePrecheck = options.scopes !== undefined
+        && Boolean(colorIconData || outlineIconData || options.endpoint || messagingMode !== undefined);
+      const profile = options.endpoint || messagingMode !== undefined || needsScopePrecheck
+        ? (await fetchAppProfile(token, appId)).app : undefined;
+      const app = profile ? toAppDetails(profile) : undefined;
+      if (needsScopePrecheck && profile && options.scopes !== undefined) {
+        const manifest = profile.appProfile.appDetails.applicationManifest;
+        if (!manifest.bots?.length) throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
+        const scopes = options.scopes.split(/[\s,]+/).filter(Boolean) as BotScope[];
+        buildDefinitionScopeUpdates(manifest, scopes);
       }
 
       const allUpdates: AppUpdateOutput['updated'] = {};
