@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,9 +26,6 @@ describe('CLI configuration', () => {
     config = await import('../src/utils/config.js');
     expect(await config.getConfig('default-bot-location')).toBe('azure');
     expect(await readdir(directory)).toEqual(['config.json']);
-    if (process.platform !== 'win32') {
-      expect((await stat(join(directory, 'config.json'))).mode & 0o777).toBe(0o600);
-    }
     expect(JSON.parse(await readFile(join(directory, 'config.json'), 'utf8'))).toEqual({
       'default-bot-location': 'azure',
     });

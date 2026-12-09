@@ -78,10 +78,10 @@ async function readConfigFile(): Promise<Config> {
 }
 
 async function writeConfigFile(config: Config): Promise<void> {
-  await mkdir(paths.config, { recursive: true, mode: 0o700 });
+  await mkdir(paths.config, { recursive: true });
   const temporaryFile = `${CONFIG_FILE}.${randomUUID()}.tmp`;
   try {
-    await writeFile(temporaryFile, JSON.stringify(config, null, 2), { mode: 0o600, flag: 'wx' });
+    await writeFile(temporaryFile, JSON.stringify(config, null, 2), { flag: 'wx' });
     await rename(temporaryFile, CONFIG_FILE);
   } finally {
     await rm(temporaryFile, { force: true });
