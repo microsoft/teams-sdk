@@ -3,6 +3,7 @@ import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { paths } from '../auth/config.js';
 import { CliError } from './errors.js';
+import { logger } from './logger.js';
 
 const CONFIG_FILE = join(paths.config, 'config.json');
 
@@ -69,10 +70,12 @@ async function readConfigFile(): Promise<Config> {
     value = JSON.parse(text);
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
-    throw new CliError('API_ERROR', 'CLI configuration contains invalid JSON.');
+    logger.debug(`Ignoring invalid JSON in ${CONFIG_FILE}; using default CLI preferences.`);
+    return {};
   }
   if (!isConfig(value)) {
-    throw new CliError('API_ERROR', 'CLI configuration has an invalid format.');
+    logger.debug(`Ignoring malformed configuration in ${CONFIG_FILE}; using default CLI preferences.`);
+    return {};
   }
   return value;
 }

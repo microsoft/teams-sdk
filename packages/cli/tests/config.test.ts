@@ -79,10 +79,13 @@ describe('CLI configuration', () => {
     '{invalid', '[]', 'null', '{"default-bot-location":123}',
     '{"agent-default-usage-location":123}', '{"agent-default-license":false}',
     '{"agent-default-permissions":[]}',
-  ])('does not overwrite invalid configuration: %s', async text => {
+  ])('falls back to defaults and allows replacing malformed configuration: %s', async text => {
     await writeFile(join(directory, 'config.json'), text);
-    await expect(config.getConfig('default-bot-location')).rejects.toMatchObject({ code: 'API_ERROR' });
-    await expect(config.setConfig('default-bot-location', 'tm')).rejects.toMatchObject({ code: 'API_ERROR' });
+    expect(await config.getConfig('default-bot-location')).toBeUndefined();
     expect(await readFile(join(directory, 'config.json'), 'utf8')).toBe(text);
+    await config.setConfig('default-bot-location', 'tm');
+    expect(JSON.parse(await readFile(join(directory, 'config.json'), 'utf8'))).toEqual({
+      'default-bot-location': 'tm',
+    });
   });
 });
