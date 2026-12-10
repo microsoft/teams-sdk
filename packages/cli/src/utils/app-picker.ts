@@ -22,8 +22,8 @@ export async function pickApp(): Promise<PickAppResult> {
   if (!isInteractive()) {
     throw new CliError(
       'VALIDATION_MISSING',
-      'Missing app ID.',
-      'Pass <appId> as the first argument in non-interactive mode.'
+      'Missing Teams app ID.',
+      'Pass <teamsAppId> as the first argument in non-interactive mode.'
     );
   }
 
@@ -56,7 +56,7 @@ export async function pickApp(): Promise<PickAppResult> {
     process.exit(0);
   }
 
-  logger.info(pc.dim(`Tip: pass ${pc.cyan('<appId>')} as the first argument to skip this prompt`));
+  logger.info(pc.dim(`Tip: pass ${pc.cyan('<teamsAppId>')} as the first argument to skip this prompt`));
 
   try {
     const app = await search({

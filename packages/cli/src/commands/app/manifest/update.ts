@@ -85,7 +85,7 @@ async function resolveAppAndToken(
   }
 
   if (json) {
-    throw new CliError('VALIDATION_MISSING', 'appId is required in --json mode.');
+    throw new CliError('VALIDATION_MISSING', 'teamsAppId is required in --json mode.');
   }
 
   const picked = await pickApp();
@@ -94,7 +94,7 @@ async function resolveAppAndToken(
 
 export const manifestUpdateCommand = new Command('update')
   .description('Update a Teams app manifest with path-based mutations')
-  .argument('[appId]', 'Teams app ID (prompted if not provided)')
+  .argument('[teamsAppId]', 'Teams app ID (prompted if not provided)')
   .option('--set-json <path=json>', '[OPTIONAL] Set a manifest field using parsed JSON', collect, [])
   .option('--remove <path>', '[OPTIONAL] Remove a manifest field or array item', collect, [])
   .option('--dry-run', '[OPTIONAL] Preview changes without uploading')

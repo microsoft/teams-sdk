@@ -42,7 +42,7 @@ interface MigrateOptions {
 
 export const botMigrateCommand = new Command('migrate')
   .description('Migrate bot to Azure')
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID')
   .option('--subscription <id>', '[OPTIONAL] Azure subscription ID')
   .option('--resource-group <name>', 'Azure resource group (required)')
   .option('--azure-name <name>', '[OPTIONAL] Azure Bot resource name (default: bot id)')

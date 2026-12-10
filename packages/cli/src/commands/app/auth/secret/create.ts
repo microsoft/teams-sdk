@@ -13,7 +13,7 @@ interface SecretCreateOptions {
 
 export const secretCreateCommand = new Command('create')
   .description('Generate a new client secret for an existing app')
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID')
   .option('--env <path>', '[OPTIONAL] Path to credentials file (.env or appsettings.json)')
   .option('--env-file <path>', '[OPTIONAL] Alias for --env')
   .option('--json', '[OPTIONAL] Output as JSON')

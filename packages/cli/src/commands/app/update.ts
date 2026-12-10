@@ -419,7 +419,7 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
 
 export const appUpdateCommand = new Command('update')
   .description("Update a Teams app's properties")
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID')
   .option('--endpoint <url>', '[OPTIONAL] Set the messaging endpoint URL')
   .option('--messaging-mode <mode>', '[OPTIONAL] Set how Teams delivers messages: socket or http')
   .option('--scopes <scopes>', '[OPTIONAL] Set bot scopes (comma-separated: personal,team,groupChat,copilot)')

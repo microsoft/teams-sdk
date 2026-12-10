@@ -35,7 +35,7 @@ interface AppGetOutput {
 
 export const appGetCommand = new Command('get')
   .description('Get a Teams app')
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID')
   .option('--json', '[OPTIONAL] Output as JSON')
   .option('--web', '[OPTIONAL] Print the install and Developer Portal links')
   .option('--install-link', '[OPTIONAL] Print just the install link (pipe-friendly)')

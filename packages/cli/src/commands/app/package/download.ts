@@ -10,7 +10,7 @@ import { logger } from '../../../utils/logger.js';
 
 export const packageDownloadCommand = new Command('download')
   .description('Download a Teams app package')
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID (teamsAppId from teams app list --json)')
   .option('-o, --output <path>', '[OPTIONAL] Output file path (defaults to <appName>.zip)')
   .action(
     wrapAction(async (appIdArg: string | undefined, options) => {

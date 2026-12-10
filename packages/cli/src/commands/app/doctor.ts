@@ -32,7 +32,7 @@ interface CheckResult {
 }
 
 interface DoctorOutput {
-  appId: string;
+  teamsAppId: string;
   appName: string;
   checks: Array<{
     category: string;
@@ -744,7 +744,7 @@ async function runDoctor(appIdArg: string | undefined, json?: boolean): Promise<
 
   const appName = details.shortName || details.appId;
   if (!json) {
-    logger.info(`\nDiagnosing: ${pc.bold(appName)} ${pc.dim(`(${details.appId})`)}`);
+    logger.info(`\nDiagnosing: ${pc.bold(appName)} ${pc.dim(`(${details.teamsAppId})`)}`);
   }
 
   const allResults: CheckResult[] = [];
@@ -829,9 +829,9 @@ async function runDoctor(appIdArg: string | undefined, json?: boolean): Promise<
   }
 }
 
-function emitDoctorJson(appId: string, appName: string, allResults: CheckResult[]): void {
+function emitDoctorJson(teamsAppId: string, appName: string, allResults: CheckResult[]): void {
   const result: DoctorOutput = {
-    appId,
+    teamsAppId,
     appName,
     checks: allResults,
     summary: {
@@ -847,7 +847,7 @@ function emitDoctorJson(appId: string, appName: string, allResults: CheckResult[
 
 export const appDoctorCommand = new Command('doctor')
   .description('Run diagnostic checks on a Teams app')
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID')
   .option('--json', '[OPTIONAL] Output as JSON')
   .action(
     wrapAction(async (appIdArg: string | undefined, options: { json?: boolean }) => {

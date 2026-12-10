@@ -11,7 +11,7 @@ import { logger } from '../../../utils/logger.js';
 
 export const botGetCommand = new Command('get')
   .description('Get bot registration details')
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID')
   .action(
     wrapAction(async (appIdArg?: string) => {
       let token: string;
