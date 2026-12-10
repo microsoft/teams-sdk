@@ -356,17 +356,21 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
       }
 
       const scopeSpinner = createSilentSpinner('Updating scopes...').start();
-      const update = await updateAppDefinition(token, app.teamsAppId,
-        manifest => {
-          if (!manifest.bots?.length) throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
-          return buildDefinitionScopeUpdates(manifest, newScopes);
-        });
-      const result = toDefinitionResult(update);
-      scopeSpinner.success({ text: `Scopes updated: ${(result.bots?.[0]?.scopes ?? []).join(', ')}` });
-      logVersionBumpReinstallHint(result);
-
-      // Refresh appDetails
-      appDetails = result;
+      try {
+        const update = await updateAppDefinition(token, app.teamsAppId,
+          manifest => {
+            if (!manifest.bots?.length) throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
+            return buildDefinitionScopeUpdates(manifest, newScopes);
+          });
+        const result = toDefinitionResult(update);
+        scopeSpinner.success({ text: `Scopes updated: ${(result.bots?.[0]?.scopes ?? []).join(', ')}` });
+        logVersionBumpReinstallHint(result);
+        appDetails = result;
+      } catch (error) {
+        scopeSpinner.error({ text: 'Failed to update scopes' });
+        logger.error(pc.red(error instanceof Error ? error.message : String(error)));
+        if (error instanceof CliError && error.suggestion) logger.warn(pc.yellow(error.suggestion));
+      }
       continue;
     }
 
@@ -381,35 +385,40 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
           message: 'Outline icon path (32x32 PNG, leave empty to skip):',
         })) || undefined;
 
-      const color = colorPath ? readAndValidateIcon(colorPath, 192) : undefined;
-      const outline = outlinePath ? readAndValidateIcon(outlinePath, 32) : undefined;
-      if (color) {
-        const iconSpinner = createSilentSpinner('Uploading color icon...').start();
-        try {
-          await uploadIcon(token, app.teamsAppId, 'color', color.buffer);
-        } catch (error) {
-          iconSpinner.error({ text: 'Color icon upload failed' });
-          throw iconUpdateError(error, 'color icon upload');
+      try {
+        const color = colorPath ? readAndValidateIcon(colorPath, 192) : undefined;
+        const outline = outlinePath ? readAndValidateIcon(outlinePath, 32) : undefined;
+        if (color) {
+          const iconSpinner = createSilentSpinner('Uploading color icon...').start();
+          try {
+            await uploadIcon(token, app.teamsAppId, 'color', color.buffer);
+          } catch (error) {
+            iconSpinner.error({ text: 'Color icon upload failed' });
+            throw iconUpdateError(error, 'color icon upload');
+          }
+          iconSpinner.success({ text: 'Color icon uploaded' });
         }
-        iconSpinner.success({ text: 'Color icon uploaded' });
-      }
-      if (outline) {
-        const iconSpinner = createSilentSpinner('Uploading outline icon...').start();
-        try {
-          await uploadIcon(token, app.teamsAppId, 'outline', outline.buffer);
-        } catch (error) {
-          iconSpinner.error({ text: 'Outline icon upload failed' });
-          throw iconUpdateError(error, 'outline icon upload');
+        if (outline) {
+          const iconSpinner = createSilentSpinner('Uploading outline icon...').start();
+          try {
+            await uploadIcon(token, app.teamsAppId, 'outline', outline.buffer);
+          } catch (error) {
+            iconSpinner.error({ text: 'Outline icon upload failed' });
+            throw iconUpdateError(error, 'outline icon upload');
+          }
+          iconSpinner.success({ text: 'Outline icon uploaded' });
         }
-        iconSpinner.success({ text: 'Outline icon uploaded' });
-      }
-      if (color || outline) {
-        const result = await updateAppDefinition(token, app.teamsAppId, () => ({}), { assetsChanged: true })
-          .catch((error: unknown) => { throw iconUpdateError(error, 'definition/version update'); });
-        appDetails = toAppDetails(result.app);
-        logVersionBumpReinstallHint(toDefinitionResult(result));
-      } else {
-        logger.info(pc.dim('\nNo changes made.'));
+        if (color || outline) {
+          const result = await updateAppDefinition(token, app.teamsAppId, () => ({}), { assetsChanged: true })
+            .catch((error: unknown) => { throw iconUpdateError(error, 'definition/version update'); });
+          appDetails = toAppDetails(result.app);
+          logVersionBumpReinstallHint(toDefinitionResult(result));
+        } else {
+          logger.info(pc.dim('\nNo changes made.'));
+        }
+      } catch (error) {
+        logger.error(pc.red(error instanceof Error ? error.message : String(error)));
+        if (error instanceof CliError && error.suggestion) logger.warn(pc.yellow(error.suggestion));
       }
       continue;
     }

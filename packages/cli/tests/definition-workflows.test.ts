@@ -9,6 +9,8 @@ import { getCachedAppDetails, invalidateAppDetails, setCachedAppDetails } from '
 const mocks = vi.hoisted(() => ({
   outputJson: vi.fn(),
   info: vi.fn(),
+  error: vi.fn(),
+  warn: vi.fn(),
   select: vi.fn(),
   input: vi.fn(),
   checkbox: vi.fn(),
@@ -27,7 +29,7 @@ vi.mock('@inquirer/prompts', async importOriginal => ({
   select: mocks.select, input: mocks.input, checkbox: mocks.checkbox, confirm: mocks.confirm, search: vi.fn(),
 }));
 vi.mock('../src/utils/logger.js', () => ({
-  logger: { info: mocks.info, warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  logger: { info: mocks.info, warn: mocks.warn, error: mocks.error, debug: vi.fn() },
 }));
 vi.mock('../src/utils/json-output.js', () => ({ outputJson: mocks.outputJson }));
 vi.mock('../src/utils/spinner.js', () => ({
@@ -387,6 +389,35 @@ describe('app definition workflows', () => {
     expect(operations).toContainEqual({ op: 'remove', path: '/applicationManifest/copilotAgents' });
   });
 
+  it.each([false, true])('keeps the scope menu open after failure (conflict: %s)', async conflict => {
+    const app = profile();
+    if (conflict) {
+      app.appProfile.appDetails.applicationManifest.copilotAgents = {
+        declarativeAgents: [{ id: 'existing', file: 'agent.json' }],
+      };
+    }
+    const apps = await import('../src/apps/index.js');
+    const location = vi.spyOn(apps, 'getBotLocation').mockResolvedValue('azure');
+    const communication = vi.spyOn(apps, 'getBotCommunicationConfiguration').mockResolvedValue(null);
+    fetchMock.mockImplementation(async (_url, init) => init?.method === 'PATCH'
+      ? Response.json({ errorMessage: 'The app changed' }, { status: 412 })
+      : Response.json(app, { headers: { ETag: '"current"' } }));
+    mocks.select.mockResolvedValueOnce('edit-scopes').mockResolvedValueOnce('back');
+    mocks.checkbox.mockResolvedValueOnce(['personal', 'copilot']);
+    try {
+      const { showUpdateMenu } = await import('../src/commands/app/update.js');
+      await showUpdateMenu({ teamsAppId: 'resource-id' }, 'app-token');
+      expect(mocks.select).toHaveBeenCalledTimes(2);
+      expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining(
+        conflict ? 'app already contains a declarative agent' : 'The app changed'));
+      expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(conflict ? 0 : 1);
+      if (!conflict) expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining('latest app definition'));
+    } finally {
+      location.mockRestore();
+      communication.mockRestore();
+    }
+  });
+
   it('uploads both icons then applies definition changes with one version bump', async () => {
     await appUpdateCommand.parseAsync([
       'resource-id', '--name', 'New name', '--color-icon', 'color.png', '--outline-icon', 'outline.png', '--json',
@@ -449,7 +480,7 @@ describe('app definition workflows', () => {
       const app = profile();
       app.appProfile.appDetails.applicationManifest.bots = [];
       fetchMock.mockResolvedValueOnce(Response.json(app, { headers: { ETag: '"current"' } }));
-      mocks.select.mockResolvedValueOnce('edit-icons');
+      mocks.select.mockResolvedValueOnce('edit-icons').mockResolvedValueOnce('back');
       mocks.input.mockResolvedValueOnce('color.png').mockResolvedValueOnce('outline.png');
       const { showUpdateMenu } = await import('../src/commands/app/update.js');
       await showUpdateMenu({ teamsAppId: 'resource-id' }, 'app-token');
@@ -459,7 +490,14 @@ describe('app definition workflows', () => {
       rejectUpload('outline');
       const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit'); });
       try {
-        await expect(run(interactive)).rejects.toThrow(interactive ? 'outline upload denied' : 'exit');
+        if (interactive) {
+          await run(true);
+          expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('outline upload denied'));
+          expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining('this command was not rolled back'));
+          expect(mocks.select).toHaveBeenCalledTimes(2);
+        } else {
+          await expect(run(false)).rejects.toThrow('exit');
+        }
         expect(operations).toEqual([]);
         expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
         if (!interactive) {
@@ -492,10 +530,11 @@ describe('app definition workflows', () => {
       try {
         const request = run(interactive);
         if (interactive) {
-          await expect(request).rejects.toMatchObject({
-            message: expect.stringContaining('definition/version update'),
-            suggestion: 'Read the latest app definition and try again. Icon changes may already be saved; this command was not rolled back.',
-          });
+          await request;
+          expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('definition/version update'));
+          expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining(
+            'Read the latest app definition and try again. Icon changes may already be saved; this command was not rolled back.'));
+          expect(mocks.select).toHaveBeenCalledTimes(2);
         } else {
           await expect(request).rejects.toThrow('exit');
           expect(mocks.outputJson).toHaveBeenCalledWith({
@@ -512,10 +551,11 @@ describe('app definition workflows', () => {
 
     it('warns about potential persistence and does not continue if color fails first', async () => {
       rejectUpload('color');
-      await expect(run(true)).rejects.toMatchObject({
-        message: expect.stringContaining('color icon upload'),
-        suggestion: 'Read the latest app definition and try again. Icon changes may already be saved; this command was not rolled back.',
-      });
+      await run(true);
+      expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining('color icon upload'));
+      expect(mocks.warn).toHaveBeenCalledWith(expect.stringContaining(
+        'Read the latest app definition and try again. Icon changes may already be saved; this command was not rolled back.'));
+      expect(mocks.select).toHaveBeenCalledTimes(2);
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
       expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/assets/outline'))).toBe(false);
     });
