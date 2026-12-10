@@ -97,6 +97,27 @@ function iconUpdateError(error: unknown, stage: string): CliError {
   );
 }
 
+async function uploadIcons(
+  token: string,
+  teamsAppId: string,
+  icons: { color: Buffer | undefined; outline: Buffer | undefined },
+  silent: boolean
+): Promise<void> {
+  for (const type of ['color', 'outline'] as const) {
+    const buffer = icons[type];
+    if (!buffer) continue;
+    const label = type === 'color' ? 'Color' : 'Outline';
+    const spinner = createSilentSpinner(`Uploading ${type} icon...`, silent).start();
+    try {
+      await uploadIcon(token, teamsAppId, type, buffer);
+    } catch (error) {
+      spinner.error({ text: `${label} icon upload failed` });
+      throw iconUpdateError(error, `${type} icon upload`);
+    }
+    spinner.success({ text: `${label} icon uploaded` });
+  }
+}
+
 async function addEndpointDomain(token: string, teamsAppId: string, endpoint: string): Promise<void> {
   const domain = extractDomain(endpoint);
   if (!domain) return;
@@ -388,26 +409,7 @@ export async function showUpdateMenu(app: Pick<AppSummary, 'teamsAppId'>, token:
       try {
         const color = colorPath ? readAndValidateIcon(colorPath, 192) : undefined;
         const outline = outlinePath ? readAndValidateIcon(outlinePath, 32) : undefined;
-        if (color) {
-          const iconSpinner = createSilentSpinner('Uploading color icon...').start();
-          try {
-            await uploadIcon(token, app.teamsAppId, 'color', color.buffer);
-          } catch (error) {
-            iconSpinner.error({ text: 'Color icon upload failed' });
-            throw iconUpdateError(error, 'color icon upload');
-          }
-          iconSpinner.success({ text: 'Color icon uploaded' });
-        }
-        if (outline) {
-          const iconSpinner = createSilentSpinner('Uploading outline icon...').start();
-          try {
-            await uploadIcon(token, app.teamsAppId, 'outline', outline.buffer);
-          } catch (error) {
-            iconSpinner.error({ text: 'Outline icon upload failed' });
-            throw iconUpdateError(error, 'outline icon upload');
-          }
-          iconSpinner.success({ text: 'Outline icon uploaded' });
-        }
+        await uploadIcons(token, app.teamsAppId, { color: color?.buffer, outline: outline?.buffer }, false);
         if (color || outline) {
           const result = await updateAppDefinition(token, app.teamsAppId, () => ({}), { assetsChanged: true })
             .catch((error: unknown) => { throw iconUpdateError(error, 'definition/version update'); });
@@ -719,28 +721,9 @@ export const appUpdateCommand = new Command('update')
         allUpdates.webApplicationInfoResource = options.webAppInfoResource;
       }
 
-      if (colorIconData) {
-        const spinner = createSilentSpinner('Uploading color icon...', silent).start();
-        try {
-          await uploadIcon(token, appId, 'color', colorIconData.buffer);
-        } catch (error) {
-          spinner.error({ text: 'Color icon upload failed' });
-          throw iconUpdateError(error, 'color icon upload');
-        }
-        spinner.success({ text: 'Color icon uploaded' });
-        allUpdates.colorIcon = true;
-      }
-      if (outlineIconData) {
-        const spinner = createSilentSpinner('Uploading outline icon...', silent).start();
-        try {
-          await uploadIcon(token, appId, 'outline', outlineIconData.buffer);
-        } catch (error) {
-          spinner.error({ text: 'Outline icon upload failed' });
-          throw iconUpdateError(error, 'outline icon upload');
-        }
-        spinner.success({ text: 'Outline icon uploaded' });
-        allUpdates.outlineIcon = true;
-      }
+      await uploadIcons(token, appId, { color: colorIconData?.buffer, outline: outlineIconData?.buffer }, silent);
+      if (colorIconData) allUpdates.colorIcon = true;
+      if (outlineIconData) allUpdates.outlineIcon = true;
 
       // Apply basic info updates (endpoint and icons use separate API calls)
       const { endpoint: _ep, socketMode: _sm, scopes: _sc, colorIcon: _ci, outlineIcon: _oi, ...basicInfoUpdates } = allUpdates;
