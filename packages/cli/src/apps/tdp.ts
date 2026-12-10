@@ -136,16 +136,7 @@ export async function importAppPackage(token: string, zipBuffer: Buffer): Promis
     body: form,
     redirect: 'manual',
   });
-  if (!response.ok) {
-    throw new CliError('API_ERROR', await formatHttpError(response, 'import app package'), undefined, response.status);
-  }
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-    throw new CliError('API_ERROR', 'Invalid JSON response after package import.', undefined, response.status);
-  }
+  const body = await readTdpJson(response, 'import app package');
   if (!body || typeof body !== 'object' || !('appId' in body)
     || typeof body.appId !== 'string' || !body.appId.trim()) {
     throw new CliError('API_ERROR', 'Invalid app ID response after package import.', undefined, response.status);

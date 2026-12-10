@@ -509,6 +509,7 @@ export const appUpdateCommand = new Command('update')
           );
         }
       }
+      let scopes: BotScope[] | undefined;
       if (options.scopes !== undefined) {
         // Also split on whitespace: PowerShell passes unquoted `a,b` as "a b"
         const parsed = options.scopes.split(/[\s,]+/).filter(Boolean);
@@ -522,6 +523,7 @@ export const appUpdateCommand = new Command('update')
         if (parsed.length === 0) {
           throw new CliError('VALIDATION_FORMAT', 'At least one scope is required.');
         }
+        scopes = parsed as BotScope[];
       }
       const normalizedMetadata = normalizeAppMetadata({
         endpoint: options.endpoint,
@@ -588,15 +590,14 @@ export const appUpdateCommand = new Command('update')
       }
 
       // Scripting mode: apply all mutation flags
-      const needsScopePrecheck = options.scopes !== undefined
+      const needsScopePrecheck = scopes !== undefined
         && Boolean(colorIconData || outlineIconData || options.endpoint || messagingMode !== undefined);
       const profile = options.endpoint || messagingMode !== undefined || needsScopePrecheck
         ? (await fetchAppProfile(token, appId)).app : undefined;
       const app = profile ? toAppDetails(profile) : undefined;
-      if (needsScopePrecheck && profile && options.scopes !== undefined) {
+      if (needsScopePrecheck && profile && scopes !== undefined) {
         const manifest = profile.appProfile.appDetails.applicationManifest;
         if (!manifest.bots?.length) throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
-        const scopes = options.scopes.split(/[\s,]+/).filter(Boolean) as BotScope[];
         buildDefinitionScopeUpdates(manifest, scopes);
       }
 
@@ -728,15 +729,14 @@ export const appUpdateCommand = new Command('update')
       // Apply basic info updates (endpoint and icons use separate API calls)
       const { endpoint: _ep, socketMode: _sm, scopes: _sc, colorIcon: _ci, outlineIcon: _oi, ...basicInfoUpdates } = allUpdates;
       let versionBumped = false;
-      if (Object.keys(basicInfoUpdates).length > 0 || options.scopes !== undefined
+      if (Object.keys(basicInfoUpdates).length > 0 || scopes !== undefined
         || options.endpoint !== undefined || colorIconData || outlineIconData) {
         const spinner = createSilentSpinner('Updating app details...', silent).start();
         let addedDomain: string | undefined;
         const result = await updateAppDefinition(token, appId, manifest => {
           const updates = buildDefinitionUpdates(basicInfoUpdates);
-          if (options.scopes !== undefined) {
+          if (scopes !== undefined) {
             if (!manifest.bots?.length) throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
-            const scopes = options.scopes.split(/[\s,]+/).filter(Boolean) as BotScope[];
             Object.assign(updates, buildDefinitionScopeUpdates(manifest, scopes));
             allUpdates.scopes = updates.bots?.[0]?.scopes ?? [];
           }
