@@ -166,5 +166,16 @@ describe('runCreateAgenticUser', () => {
     await expect(runCreateAgenticUser('My Agent', 'identity-1', account, false)).rejects.toMatchObject({
       code: 'AGENT_IDENTITY_USER_FAILED',
     });
+
+  });
+
+  it('retains the agent error classification for a formatted low-level HTTP failure', async () => {
+    mockGetAzAccessToken.mockResolvedValue('admin-token');
+    mockGetOrganizationInfo.mockRejectedValue(new Error(
+      'Failed to look up tenant organization info: 403. Server response: Denied'));
+    await expect(runCreateAgenticUser('My Agent', 'identity-1', account, false)).rejects.toMatchObject({
+      code: 'AGENT_IDENTITY_USER_FAILED',
+      message: expect.stringContaining('Server response: Denied'),
+    });
   });
 });

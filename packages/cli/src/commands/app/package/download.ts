@@ -3,14 +3,14 @@ import pc from 'picocolors';
 import { writeFile } from 'node:fs/promises';
 import { createSpinner } from 'nanospinner';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../../../auth/index.js';
-import { fetchApp, downloadAppPackage } from '../../../apps/index.js';
+import { downloadAppPackage, fetchAppProfile } from '../../../apps/api.js';
 import { pickApp } from '../../../utils/app-picker.js';
 import { CliError, wrapAction } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
 
 export const packageDownloadCommand = new Command('download')
   .description('Download a Teams app package')
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID (teamsAppId from teams app list --json)')
   .option('-o, --output <path>', '[OPTIONAL] Output file path (defaults to <appName>.zip)')
   .action(
     wrapAction(async (appIdArg: string | undefined, options) => {
@@ -38,11 +38,15 @@ export const packageDownloadCommand = new Command('download')
         token = picked.token;
       }
 
-      const app = await fetchApp(token, appId);
-      const outputPath = options.output || `${(app.appName || app.appId).replace(/\s+/g, '-')}.zip`;
+      let outputPath: string = options.output;
+      if (!outputPath) {
+        const { app } = await fetchAppProfile(token, appId);
+        const manifest = app.appProfile.appDetails.applicationManifest;
+        outputPath = `${(manifest.name?.short || manifest.id).replace(/\s+/g, '-')}.zip`;
+      }
 
       const spinner = createSpinner('Downloading package...').start();
-      const packageBuffer = await downloadAppPackage(token, app.appId);
+      const packageBuffer = await downloadAppPackage(token, appId);
       spinner.stop();
 
       await writeFile(outputPath, packageBuffer);

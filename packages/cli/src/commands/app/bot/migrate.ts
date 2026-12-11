@@ -10,7 +10,7 @@ import {
   fetchMeetingSubscription,
   setMeetingSubscription,
 } from '../../../apps/index.js';
-import { fetchAppDetailsV2 } from '../../../apps/api.js';
+import { fetchAppProfile, toAppDetails } from '../../../apps/api.js';
 import { pickApp } from '../../../utils/app-picker.js';
 import { ensureAz, runAz } from '../../../utils/az.js';
 import { resolveSubscription, resolveResourceGroup, ensureTenantMatch } from '../../../utils/az-prompts.js';
@@ -42,7 +42,7 @@ interface MigrateOptions {
 
 export const botMigrateCommand = new Command('migrate')
   .description('Migrate bot to Azure')
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID')
   .option('--subscription <id>', '[OPTIONAL] Azure subscription ID')
   .option('--resource-group <name>', 'Azure resource group (required)')
   .option('--azure-name <name>', '[OPTIONAL] Azure Bot resource name (default: bot id)')
@@ -77,7 +77,7 @@ export const botMigrateCommand = new Command('migrate')
       }
 
       // Get bot details
-      const details = await fetchAppDetailsV2(token, appId);
+      const details = toAppDetails((await fetchAppProfile(token, appId)).app);
       if (!details.bots || details.bots.length === 0) {
         throw new CliError('NOT_FOUND_BOT', 'This app has no bots.');
       }

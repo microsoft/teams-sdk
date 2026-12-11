@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { ErrorObject, Options, ValidateFunction } from 'ajv-draft-04/dist/index.js';
 import { paths } from '../auth/config.js';
 import { apiFetch } from '../utils/http.js';
+import { CliError, formatHttpError } from '../utils/errors.js';
 import { formatManifestSchemaErrorMessage } from './manifest-validation-errors.js';
 
 export interface ManifestValidationIssue {
@@ -121,7 +122,9 @@ async function writeCachedSchema(schemaUrl: string, cacheDir: string, schema: ob
 async function fetchSchema(schemaUrl: string): Promise<object> {
   const response = await apiFetch(schemaUrl);
   if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText}`);
+    throw new CliError('VALIDATION_SCHEMA',
+      await formatHttpError(response, `fetch manifest schema from ${schemaUrl}`),
+      undefined, response.status);
   }
 
   const schema: unknown = await response.json();
@@ -218,7 +221,9 @@ export async function validateTeamsManifestSchema(
       issues: [
         {
           path: '$schema',
-          message: `Failed to fetch manifest schema from ${schemaUrl}: ${message}`,
+          message: error instanceof CliError
+            ? message
+            : `Failed to fetch manifest schema from ${schemaUrl}: ${message}`,
           keyword: 'schemaFetch',
         },
       ],

@@ -15,7 +15,7 @@ interface ManifestUploadOutput {
 export const manifestUploadCommand = new Command('upload')
   .description('Upload a manifest.json to update an existing Teams app')
   .argument('<file-path>', 'Path to manifest.json file')
-  .argument('[appId]', 'Teams app ID (prompted if not provided)')
+  .argument('[teamsAppId]', 'Teams app ID (prompted if not provided)')
   .option('--no-bump-version', '[OPTIONAL] Disable automatic version bumping')
   .option('--json', '[OPTIONAL] Output as JSON')
   .action(
@@ -45,7 +45,7 @@ export const manifestUploadCommand = new Command('upload')
           token = fetchedToken;
           teamsAppId = appIdArg;
         } else if (options.json) {
-          throw new CliError('VALIDATION_MISSING', 'appId is required in --json mode.');
+          throw new CliError('VALIDATION_MISSING', 'teamsAppId is required in --json mode.');
         } else {
           const picked = await pickApp();
           teamsAppId = picked.app.teamsAppId;

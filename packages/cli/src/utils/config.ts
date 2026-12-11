@@ -1,10 +1,20 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { paths } from '../auth/config.js';
+import { CliError } from './errors.js';
+import { logger } from './logger.js';
 
 const CONFIG_FILE = join(paths.config, 'config.json');
 
-type Config = Record<string, string>;
+interface Config {
+  'default-bot-location'?: string;
+  'agent-default-usage-location'?: string;
+  'agent-default-license'?: string;
+  'agent-default-permissions'?: string;
+}
+
+type ConfigKey = keyof Config;
 
 interface ConfigKeySpec {
   /** Fixed set of valid values (enum-style key). Mutually exclusive with `validate`. */
@@ -38,26 +48,62 @@ const KNOWN_KEYS: Record<string, ConfigKeySpec> = {
   },
 };
 
+function isConfigKey(key: string): key is ConfigKey {
+  return Object.hasOwn(KNOWN_KEYS, key);
+}
+
+function isConfig(value: unknown): value is Config {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.entries(value).every(([key, entry]) => !isConfigKey(key) || typeof entry === 'string');
+}
+
 async function readConfigFile(): Promise<Config> {
+  let text: string;
   try {
-    const data = await readFile(CONFIG_FILE, 'utf-8');
-    return JSON.parse(data);
-  } catch {
+    text = await readFile(CONFIG_FILE, 'utf8');
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return {};
+    throw error;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    logger.debug(`Ignoring invalid JSON in ${CONFIG_FILE}; using default CLI preferences.`);
     return {};
   }
+  if (!isConfig(value)) {
+    logger.debug(`Ignoring malformed configuration in ${CONFIG_FILE}; using default CLI preferences.`);
+    return {};
+  }
+  return value;
 }
 
 async function writeConfigFile(config: Config): Promise<void> {
   await mkdir(paths.config, { recursive: true });
-  await writeFile(CONFIG_FILE, JSON.stringify(config, null, 2));
+  const temporaryFile = `${CONFIG_FILE}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporaryFile, JSON.stringify(config, null, 2), { flag: 'wx' });
+    await rename(temporaryFile, CONFIG_FILE);
+  } finally {
+    await rm(temporaryFile, { force: true });
+  }
 }
 
 export async function getConfig(key: string): Promise<string | undefined> {
   const config = await readConfigFile();
-  return config[key];
+  return isConfigKey(key) ? config[key] : undefined;
 }
 
 export async function setConfig(key: string, value: string): Promise<void> {
+  if (!isConfigKey(key)) {
+    throw new CliError('VALIDATION_FORMAT', `Unknown config key: ${key}.`);
+  }
+  const validationError = validateConfig(key, value);
+  if (validationError) {
+    throw new CliError('VALIDATION_FORMAT', validationError);
+  }
   const config = await readConfigFile();
   config[key] = value;
   await writeConfigFile(config);
@@ -67,8 +113,8 @@ export async function setConfig(key: string, value: string): Promise<void> {
  * Validate a config key/value pair. Returns an error message if invalid, undefined if valid.
  */
 export function validateConfig(key: string, value: string): string | undefined {
+  if (!isConfigKey(key)) return `Unknown config key: ${key}. Known keys: ${Object.keys(KNOWN_KEYS).join(', ')}`;
   const spec = KNOWN_KEYS[key];
-  if (!spec) return `Unknown config key: ${key}. Known keys: ${Object.keys(KNOWN_KEYS).join(', ')}`;
   if (spec.values) {
     return spec.values.includes(value) ? undefined : `Invalid value for ${key}. Must be one of: ${spec.values.join(', ')}`;
   }

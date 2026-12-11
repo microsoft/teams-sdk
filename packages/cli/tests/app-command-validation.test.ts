@@ -1,10 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import type { ApplicationManifest, AppProfileResponse, ManifestUpdates } from '../src/apps/types.js';
 
-const mockFetchApp = vi.fn();
 const mockFetchBot = vi.fn();
 const mockUpdateBot = vi.fn();
-const mockUpdateAppDetails = vi.fn();
-const mockFetchAppDetailsV2 = vi.fn();
 const mockFetchAppDetail = vi.fn();
 const mockCreateBot = vi.fn();
 const mockCreateAadAppViaTdp = vi.fn();
@@ -17,16 +15,36 @@ const mockGetAzureBotEndpoint = vi.fn();
 const mockAzureUpdateEndpoint = vi.fn().mockResolvedValue(undefined);
 const mockIsAzInstalled = vi.fn().mockResolvedValue(true);
 const mockIsAzLoggedIn = vi.fn().mockResolvedValue(true);
+let definitionChanges: ManifestUpdates | undefined;
+
+function appProfileFixture(): AppProfileResponse {
+  return {
+    appId: 'some-app-id',
+    appProfile: { appDetails: { applicationManifest: {
+      id: 'aad-object-id', version: '1.0.0', name: { short: 'Existing Name' },
+      validDomains: ['*.botframework.com'],
+      bots: [{ botId: 'bot-id', scopes: ['personal'] }],
+    } } },
+  };
+}
+vi.mock('../src/apps/api.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/apps/api.js')>(),
+  fetchAppProfile: vi.fn(async () => ({ app: appProfileFixture(), etag: '"read"' })),
+  updateAppDefinition: vi.fn(async (
+    _token: string, _id: string, build: (manifest: ApplicationManifest) => ManifestUpdates
+  ) => {
+    const app = appProfileFixture();
+    definitionChanges = build(app.appProfile.appDetails.applicationManifest);
+    return { app, etag: '"saved"', changed: true, versionBumped: false };
+  }),
+}));
 
 vi.mock('../src/apps/index.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/apps/index.js')>();
   return {
     ...actual,
-    fetchApp: mockFetchApp,
     fetchBot: mockFetchBot,
     updateBot: mockUpdateBot,
-    updateAppDetails: mockUpdateAppDetails,
-    fetchAppDetailsV2: mockFetchAppDetailsV2,
     fetchAppDetail: mockFetchAppDetail,
     showBasicInfoEditor: vi.fn(),
     getBotLocation: mockGetBotLocation,
@@ -39,7 +57,6 @@ vi.mock('../src/apps/index.js', async (importOriginal) => {
     }),
     discoverAzureBot: mockDiscoverAzureBot,
     getAzureBotEndpoint: mockGetAzureBotEndpoint,
-    uploadIcon: vi.fn(),
     createAadAppViaTdp: mockCreateAadAppViaTdp,
     createClientSecret: vi.fn().mockResolvedValue({ secretText: 'fake-secret-text' }),
     getAadAppByClientId: vi.fn().mockResolvedValue({ id: 'aad-object-id' }),
@@ -134,14 +151,6 @@ describe('shared command validation', () => {
     });
     mockCreateManifestZip.mockReturnValue(Buffer.from('fake-zip'));
     mockImportAppPackage.mockResolvedValue({ teamsAppId: 'fake-teams-app-id' });
-    mockFetchApp.mockResolvedValue({
-      appId: 'aad-object-id',
-      appName: 'Test App',
-      teamsAppId: 'some-app-id',
-      version: '1.0.0',
-      updatedAt: null,
-      bots: [{ botId: 'bot-id' }],
-    });
     mockFetchBot.mockResolvedValue({
       botId: 'bot-id',
       name: 'Test Bot',
@@ -152,26 +161,6 @@ describe('shared command validation', () => {
       isSingleTenant: true,
     });
     mockUpdateBot.mockResolvedValue(undefined);
-    mockUpdateAppDetails.mockResolvedValue(undefined);
-    mockFetchAppDetailsV2.mockResolvedValue({
-      teamsAppId: 'some-app-id',
-      appId: 'aad-object-id',
-      shortName: 'Existing Name',
-      longName: '',
-      shortDescription: 'Existing short description',
-      longDescription: 'Existing long description',
-      version: '1.0.0',
-      developerName: 'Existing Developer',
-      websiteUrl: 'https://existing.example.com',
-      privacyUrl: 'https://existing.example.com/privacy',
-      termsOfUseUrl: 'https://existing.example.com/terms',
-      manifestVersion: '1.25',
-      webApplicationInfoId: '',
-      mpnId: '',
-      accentColor: '#FFFFFF',
-      validDomains: ['*.botframework.com'],
-      bots: [{ botId: 'bot-id', scopes: ['personal'] }],
-    });
   });
 
   it('rejects app create names that exceed the short-name limit before auth', async () => {
@@ -307,6 +296,31 @@ describe('shared command validation', () => {
     );
   });
 
+  it.each([{ audience: undefined }, { audience: 'multipleOrgs' }])(
+    'requires an explicit myOrg audience for Service Tree creation before Azure side effects: $audience',
+    async ({ audience }) => {
+      const { runAppCreate } = await import('../src/commands/app/create.js');
+      const { runAz } = await import('../src/utils/az.js');
+      await expect(runAppCreate({
+        name: 'Service Tree Bot',
+        serviceManagementReference: '12345678-1234-1234-1234-123456789abc',
+        signInAudience: audience,
+        azure: true,
+        resourceGroup: 'test-rg',
+        createResourceGroup: true,
+        secret: false,
+        json: true,
+      })).rejects.toMatchObject({
+        code: 'VALIDATION_CONFLICT',
+        message: '--service-management-reference requires --sign-in-audience myOrg.',
+      });
+      expect(mockGetAccount).not.toHaveBeenCalled();
+      expect(runAz).not.toHaveBeenCalled();
+      expect(mockCreateAadAppViaTdp).not.toHaveBeenCalled();
+      expect(mockCreateBot).not.toHaveBeenCalled();
+    }
+  );
+
   it('rejects invalid sign-in audience values before auth', async () => {
     const { appCreateCommand } = await import('../src/commands/app/create.js');
 
@@ -348,18 +362,9 @@ describe('shared command validation', () => {
         messagingEndpoint: 'https://example.com/api/messages',
       })
     );
-    expect(mockUpdateAppDetails).toHaveBeenCalledWith(
-      'fake-token',
-      'some-app-id',
-      { validDomains: ['*.botframework.com', 'example.com'] },
-      { autoBumpVersion: false }
-    );
-    expect(mockUpdateAppDetails).toHaveBeenCalledWith(
-      'fake-token',
-      'some-app-id',
-      { shortName: 'Trimmed Name' },
-      { autoBumpVersion: false }
-    );
+    expect(definitionChanges).toEqual({
+      validDomains: ['*.botframework.com', 'example.com'], name: { short: 'Trimmed Name' },
+    });
     expect(jsonOutput).toEqual(
       expect.objectContaining({
         updated: expect.objectContaining({
@@ -475,11 +480,6 @@ describe('app get production output', () => {
     vi.clearAllMocks();
     jsonOutput = null;
     mockGetAccount.mockResolvedValue({ tenantId: 'fake-tenant-id' });
-    mockFetchApp.mockResolvedValue({
-      appId: 'aad-object-id',
-      appName: 'Test App',
-      teamsAppId: 'some-app-id',
-    });
     mockFetchAppDetail.mockResolvedValue({
       appDetails: {
         appId: 'aad-object-id',
@@ -554,14 +554,6 @@ describe('app update --messaging-mode', () => {
     jsonOutput = null;
     mockGetAccount.mockResolvedValue({ tenantId: 'fake-tenant-id' });
     mockGetBotLocation.mockResolvedValue('tm');
-    mockFetchApp.mockResolvedValue({
-      appId: 'aad-object-id',
-      appName: 'Test App',
-      teamsAppId: 'some-app-id',
-      version: '1.0.0',
-      updatedAt: null,
-      bots: [{ botId: 'bot-id' }],
-    });
     mockFetchBot.mockResolvedValue({
       botId: 'bot-id',
       name: 'Test Bot',
@@ -570,12 +562,6 @@ describe('app update --messaging-mode', () => {
       description: '',
       configuredChannels: ['msteams'],
       isSingleTenant: true,
-    });
-    mockFetchAppDetailsV2.mockResolvedValue({
-      teamsAppId: 'some-app-id',
-      version: '1.0.0',
-      validDomains: [],
-      bots: [{ botId: 'bot-id', scopes: ['personal'] }],
     });
     mockSetSocketMode.mockResolvedValue({ configuration: {}, changed: true });
   });

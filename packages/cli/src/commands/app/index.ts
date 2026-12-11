@@ -12,7 +12,6 @@ import { rscCommand } from './rsc/index.js';
 import { appDoctorCommand } from './doctor.js';
 import { isInteractive } from '../../utils/interactive.js';
 import { pickApp } from '../../utils/app-picker.js';
-import { fetchApp } from '../../apps/index.js';
 import { showAppActions } from './actions.js';
 
 export const appCommand = new Command('app')
@@ -38,8 +37,7 @@ export const appCommand = new Command('app')
 
         if (action === 'select') {
           const picked = await pickApp();
-          const app = await fetchApp(picked.token, picked.app.teamsAppId);
-          await showAppActions(app, picked.token);
+          await showAppActions(picked.app, picked.token);
         } else if (action === 'create') {
           await appCreateCommand.parseAsync([], { from: 'user' });
         }

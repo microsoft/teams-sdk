@@ -1,8 +1,6 @@
-// RED/GREEN: verified 2026-04-13 — broke diffRscPermissions to return empty
-// arrays and confirmed diff tests failed. Restored and confirmed they pass.
-
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import type { RscPermissionEntry, AppDetails } from '../src/apps/types.js';
+import type { RscPermissionEntry } from '../src/apps/types.js';
+import type { AppProfileResponse, ApplicationManifest, ManifestUpdates } from '../src/apps/types.js';
 import { diffRscPermissions } from '../src/commands/app/rsc/actions.js';
 
 // ─── diffRscPermissions unit tests ──────────────────────────────────
@@ -104,43 +102,35 @@ describe('diffRscPermissions', () => {
 
 // ─── rscSetCommand integration tests ────────────────────────────────
 
-const mockDetails: AppDetails = {
-  teamsAppId: 'test-teams-app-id',
-  appId: '00000000-0000-0000-0000-000000000001',
-  shortName: 'Test App',
-  longName: 'Test App',
-  shortDescription: 'desc',
-  longDescription: 'desc',
-  version: '1.0.0',
-  developerName: 'dev',
-  websiteUrl: 'https://example.com',
-  privacyUrl: 'https://example.com/privacy',
-  termsOfUseUrl: 'https://example.com/terms',
-  manifestVersion: '1.25',
-  webApplicationInfoId: 'existing-aad-app-id',
-  mpnId: '',
-  accentColor: '#FFFFFF',
-  authorization: { permissions: { resourceSpecific: [] } },
-};
-
-let capturedUpdate: Partial<AppDetails> | null = null;
+let capturedUpdate: ManifestUpdates | null = null;
 let currentPerms: RscPermissionEntry[] = [];
 let versionBumped = false;
 
-vi.mock('../src/apps/api.js', () => ({
-  fetchAppDetailsV2: vi.fn(async () => {
-    const clone = structuredClone(mockDetails);
-    clone.authorization = { permissions: { resourceSpecific: currentPerms } };
-    return clone;
-  }),
-  updateAppDetails: vi.fn(async (_token: string, _id: string, update: Partial<AppDetails>) => {
-    capturedUpdate = update;
+function makeProfile(): AppProfileResponse {
+  return {
+    appId: 'test-teams-app-id',
+    appProfile: { appDetails: { applicationManifest: {
+      id: 'manifest-id', version: '1.0.0',
+      webApplicationInfo: { id: 'existing-aad-app-id' },
+      authorization: { permissions: { resourceSpecific: currentPerms.map(permission => ({ ...permission })) } },
+    } } },
+  };
+}
+
+vi.mock('../src/apps/api.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/apps/api.js')>(),
+  fetchAppProfile: vi.fn(async () => ({ app: makeProfile(), etag: '"read"' })),
+  updateAppDefinition: vi.fn(async (
+    _token: string, _id: string, build: (manifest: ApplicationManifest) => ManifestUpdates
+  ) => {
+    const app = makeProfile();
+    const updates = build(app.appProfile.appDetails.applicationManifest);
+    capturedUpdate = Object.keys(updates).length ? updates : null;
+    app.appProfile.appDetails.applicationManifest.version = versionBumped ? '1.0.1' : '1.0.0';
     return {
-      ...mockDetails,
-      ...update,
-      version: versionBumped ? '1.0.1' : mockDetails.version,
+      app, etag: '"saved"', changed: true,
       versionBumped,
-      previousVersion: versionBumped ? mockDetails.version : undefined,
+      previousVersion: versionBumped ? '1.0.0' : undefined,
     };
   }),
 }));
@@ -244,7 +234,6 @@ describe('rsc set command', () => {
       { from: 'user' }
     );
 
-    // Should not call updateAppDetails
     expect(capturedUpdate).toBeNull();
 
     expect(jsonOutput).toEqual({

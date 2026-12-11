@@ -2,8 +2,8 @@ import type { AadApp } from './graph.js';
 import { apiFetch } from '../utils/http.js';
 import { invalidateAppDetails } from './app-details-cache.js';
 import { getCachedBot, setCachedBot, invalidateBot, type BotResource } from './bot-cache.js';
-import { logger } from '../utils/logger.js';
-import { TDP_BASE_URL, TDP_V2_BASE_URL, DEV_INT_TDP_V2_BASE_URL } from '../utils/tdp-host.js';
+import { TDP_V2_BASE_URL, DEV_INT_TDP_V2_BASE_URL } from '../utils/tdp-host.js';
+import { CliError, formatHttpError } from '../utils/errors.js';
 
 export type SignInAudience = 'AzureADMyOrg' | 'AzureADMultipleOrgs';
 
@@ -12,74 +12,58 @@ export interface CreateAadAppViaTdpOptions {
   signInAudience: SignInAudience;
 }
 
+interface CreateAadApplicationRequest {
+  displayName: string;
+  signInAudience: SignInAudience;
+}
+
+interface CreateMicrosoftTenantBotApplicationRequest {
+  displayName: string;
+  serviceManagementReference: string;
+}
+
+export function validateAadAppCreationOptions(options: CreateAadAppViaTdpOptions): void {
+  if (options.serviceManagementReference && options.signInAudience !== 'AzureADMyOrg') {
+    throw new CliError('VALIDATION_CONFLICT',
+      '--service-management-reference requires --sign-in-audience myOrg.');
+  }
+}
+
 /**
- * Create an AAD app via TDP, which also creates the service principal server-side.
- *
- * Uses the TDP v2 API's `v1.0/aadapplications` endpoint, which also makes the
- * caller an owner of the app (required by the bot communication API). That
- * endpoint doesn't accept a serviceManagementReference, so the legacy endpoint
- * is used when one is set.
+ * Create an Entra app through TDP's ordinary or Microsoft-tenant creation route.
+ * The server handles caller ownership and service-principal creation.
  */
 export async function createAadAppViaTdp(
   token: string,
   displayName: string,
   options: CreateAadAppViaTdpOptions
 ): Promise<AadApp> {
-  if (!options.serviceManagementReference) {
-    return createAadAppViaTdpV2(token, displayName, options.signInAudience);
-  }
-
-  const response = await apiFetch(`${TDP_BASE_URL}/aadapp/v2`, {
+  validateAadAppCreationOptions(options);
+  const path = options.serviceManagementReference
+    ? 'v1.0/aadapplications/microsoftTenantBots'
+    : 'v1.0/aadapplications';
+  const request: CreateAadApplicationRequest | CreateMicrosoftTenantBotApplicationRequest =
+    options.serviceManagementReference
+      ? { displayName, serviceManagementReference: options.serviceManagementReference }
+      : { displayName, signInAudience: options.signInAudience };
+  const response = await apiFetch(`${TDP_V2_BASE_URL}/${path}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      displayName,
-      signInAudience: options.signInAudience,
-      ...(options.serviceManagementReference && {
-        serviceManagementReference: options.serviceManagementReference,
-      }),
-    }),
+    body: JSON.stringify(request),
+    redirect: 'manual',
   });
 
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to create AAD app: ${response.status} ${error}`);
+  const app = await readTdpJson(response, 'create AAD app');
+  if (!app || typeof app !== 'object'
+    || !('id' in app) || typeof app.id !== 'string' || !app.id.trim()
+    || !('appId' in app) || typeof app.appId !== 'string' || !app.appId.trim()
+    || !('displayName' in app) || typeof app.displayName !== 'string') {
+    throw new CliError('API_ERROR', 'Invalid AAD application response after creation.',
+      undefined, response.status);
   }
-
-  return response.json();
-}
-
-/** Response from TDP v2 API `POST v1.0/aadapplications` (201). */
-interface TdpV2AadApplicationResponse extends AadApp {
-  signInAudience: SignInAudience;
-}
-
-// TODO: once TDP ships `v1.0/aadapplications/microsoftTenantBots`, use it for
-// serviceManagementReference so Microsoft-tenant apps also get the caller as owner.
-async function createAadAppViaTdpV2(
-  token: string,
-  displayName: string,
-  signInAudience: SignInAudience
-): Promise<AadApp> {
-  logger.debug('Creating AAD app via TDP v2 API v1.0/aadapplications');
-  const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/aadapplications`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ displayName, signInAudience }),
-  });
-
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to create AAD app: ${response.status} ${error}`);
-  }
-
-  const app = (await response.json()) as TdpV2AadApplicationResponse;
   return { id: app.id, appId: app.appId, displayName: app.displayName };
 }
 
@@ -92,45 +76,80 @@ export interface BotRegistration {
   name: string;
 }
 
-export async function importAppPackage(
-  token: string,
-  zipBuffer: Buffer,
-  overwrite?: boolean
-): Promise<ImportedApp> {
-  const query = overwrite ? '?overwriteIfAppAlreadyExists=true' : '';
-  const response = await apiFetch(`${TDP_BASE_URL}/appdefinitions/v2/import${query}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/zip',
-    },
-    body: new Uint8Array(zipBuffer),
-  });
+export interface RegisterBotOptions {
+  botId: string;
+  name: string;
+  endpoint: string;
+  description?: string;
+  callingEndpoint?: string;
+  configuredChannels?: string[];
+}
 
+const botRegistrationsUrl = `${TDP_V2_BASE_URL}/v1.0/botregistrations`;
+
+async function ensureTdpResponse(response: Response, action: string): Promise<void> {
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to import app package: ${response.status} ${error}`);
+    throw new CliError('API_ERROR', await formatHttpError(response, action),
+      undefined, response.status);
   }
+}
 
-  const imported = (await response.json()) as ImportedApp;
-  // A package import rewrites the app definition server-side outside the
-  // updateAppDetails path, so any cached details for this app are now stale.
-  invalidateAppDetails(imported.teamsAppId);
-  return imported;
+async function readTdpJson(response: Response, action: string): Promise<unknown> {
+  await ensureTdpResponse(response, action);
+  try {
+    return await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new CliError('API_ERROR', `Invalid JSON response after attempting to ${action}.`,
+      undefined, response.status);
+  }
+}
+
+function isBotDetails(body: unknown): body is BotDetails {
+  return body !== null && typeof body === 'object'
+    && 'botId' in body && typeof body.botId === 'string' && body.botId.trim().length > 0
+    && 'name' in body && typeof body.name === 'string'
+    && 'messagingEndpoint' in body && typeof body.messagingEndpoint === 'string'
+    && 'callingEndpoint' in body && (body.callingEndpoint === null || typeof body.callingEndpoint === 'string')
+    && 'description' in body && typeof body.description === 'string'
+    && 'configuredChannels' in body && Array.isArray(body.configuredChannels)
+    && body.configuredChannels.every((channel: unknown) => typeof channel === 'string')
+    && (!('isSingleTenant' in body) || typeof body.isSingleTenant === 'boolean')
+    && (!('iconUrl' in body) || typeof body.iconUrl === 'string');
+}
+
+async function readBotDetails(response: Response, botId: string, action: string): Promise<BotDetails> {
+  const body = await readTdpJson(response, action);
+  if (!isBotDetails(body) || body.botId.toLowerCase() !== botId.toLowerCase()) {
+    throw new CliError('API_ERROR', `Invalid bot registration response after attempting to ${action}.`,
+      undefined, response.status);
+  }
+  return body;
+}
+
+export async function importAppPackage(token: string, zipBuffer: Buffer): Promise<ImportedApp> {
+  const form = new FormData();
+  form.append('AppPackageZip', new Blob([new Uint8Array(zipBuffer)], { type: 'application/zip' }), 'app.zip');
+  const response = await apiFetch(`${TDP_V2_BASE_URL}/v1.0/apps/apppackage`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+    redirect: 'manual',
+  });
+  const body = await readTdpJson(response, 'import app package');
+  if (!body || typeof body !== 'object' || !('appId' in body)
+    || typeof body.appId !== 'string' || !body.appId.trim()) {
+    throw new CliError('API_ERROR', 'Invalid app ID response after package import.', undefined, response.status);
+  }
+  invalidateAppDetails(body.appId);
+  return { teamsAppId: body.appId };
 }
 
 export async function registerBot(
   token: string,
-  options: {
-    botId: string;
-    name: string;
-    endpoint: string;
-    description?: string;
-    callingEndpoint?: string;
-    configuredChannels?: string[];
-  }
+  options: RegisterBotOptions
 ): Promise<BotRegistration> {
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework`, {
+  const response = await apiFetch(botRegistrationsUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -147,14 +166,9 @@ export async function registerBot(
     }),
   });
 
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to register bot: ${response.status} ${error}`);
-  }
-
-  // A newly registered bot changes its read outcome (e.g. a prior 404/azure).
+  const registered = await readBotDetails(response, options.botId, 'register bot');
   invalidateBot(options.botId);
-  return response.json();
+  return registered;
 }
 
 export interface BotDetails {
@@ -169,7 +183,7 @@ export interface BotDetails {
 }
 
 /**
- * Read `GET /botframework/{botId}` once and classify the outcome:
+ * Read `GET /v1.0/botregistrations/{botId}` once and classify the outcome:
  * 200 → Teams-managed (with full details), 404 → Azure. The result is cached so
  * that `fetchBot` and `getBotLocation` share a single network round-trip.
  *
@@ -180,45 +194,38 @@ export async function readBotResource(token: string, botId: string): Promise<Bot
   const cached = getCachedBot(botId);
   if (cached) return cached;
 
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework/${botId}`, {
+  const response = await apiFetch(`${botRegistrationsUrl}/${encodeURIComponent(botId)}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  if (response.ok) {
-    const bot = (await response.json()) as BotDetails;
-    const resource: BotResource = { status: 'tm', bot };
-    setCachedBot(botId, resource);
-    return resource;
-  }
   if (response.status === 404) {
     const resource: BotResource = { status: 'azure' };
     setCachedBot(botId, resource);
     return resource;
   }
 
-  throw new Error(`Failed to read bot registration: ${response.status} ${response.statusText}`);
+  const bot = await readBotDetails(response, botId, 'read bot registration');
+  const resource: BotResource = { status: 'tm', bot };
+  setCachedBot(botId, resource);
+  return resource;
 }
 
 export async function fetchBot(token: string, botId: string): Promise<BotDetails> {
   const resource = await readBotResource(token, botId);
   if (resource.status === 'azure') {
     // No Teams-managed registration exists for this bot (it lives in Azure).
-    throw new Error(`Failed to fetch bot: 404 Not Found`);
+    throw new CliError('NOT_FOUND_BOT', 'Failed to fetch bot: 404 Not Found', undefined, 404);
   }
   return resource.bot;
 }
 
 export async function deleteBot(token: string, botId: string): Promise<void> {
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework/${botId}`, {
+  const response = await apiFetch(`${botRegistrationsUrl}/${encodeURIComponent(botId)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   });
 
-  if (!response.ok && response.status !== 204) {
-    const error = await response.text();
-    throw new Error(`Failed to delete bot: ${response.status} ${error}`);
-  }
-
+  await ensureTdpResponse(response, 'delete bot');
   invalidateBot(botId);
 }
 
@@ -231,14 +238,19 @@ export async function fetchMeetingSubscription(
   token: string,
   botId: string
 ): Promise<MeetingSubscription | null> {
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework/${botId}/meetings/subscription`, {
+  const response = await apiFetch(`${botRegistrationsUrl}/${encodeURIComponent(botId)}/meetings/subscription`, {
     headers: { Authorization: `Bearer ${token}` },
   });
 
   if (response.status === 404) return null;
-  if (!response.ok) return null;
-
-  return response.json();
+  const body = await readTdpJson(response, 'fetch meeting subscription');
+  if (!body || typeof body !== 'object'
+    || !('id' in body) || typeof body.id !== 'string'
+    || !('eventTypes' in body) || !Array.isArray(body.eventTypes)
+    || !body.eventTypes.every((eventType: unknown) => typeof eventType === 'string')) {
+    throw new CliError('API_ERROR', 'Invalid meeting subscription response.', undefined, response.status);
+  }
+  return { id: body.id, eventTypes: body.eventTypes };
 }
 
 export async function setMeetingSubscription(
@@ -246,7 +258,7 @@ export async function setMeetingSubscription(
   botId: string,
   eventTypes: string[]
 ): Promise<void> {
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework/${botId}/meetings/subscription`, {
+  const response = await apiFetch(`${botRegistrationsUrl}/${encodeURIComponent(botId)}/meetings/subscription`, {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -255,15 +267,12 @@ export async function setMeetingSubscription(
     body: JSON.stringify(eventTypes),
   });
 
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to set meeting subscription: ${response.status} ${error}`);
-  }
+  await ensureTdpResponse(response, 'set meeting subscription');
 }
 
 export async function updateBot(token: string, bot: BotDetails): Promise<void> {
-  const response = await apiFetch(`${TDP_BASE_URL}/botframework/${bot.botId}`, {
-    method: 'POST',
+  const response = await apiFetch(`${botRegistrationsUrl}/${encodeURIComponent(bot.botId)}`, {
+    method: 'PUT',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
@@ -271,13 +280,8 @@ export async function updateBot(token: string, bot: BotDetails): Promise<void> {
     body: JSON.stringify(bot),
   });
 
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to update bot: ${response.status} ${error}`);
-  }
-
-  // We just wrote this exact object server-side, so refresh the cache with it.
-  setCachedBot(bot.botId, { status: 'tm', bot });
+  const saved = await readBotDetails(response, bot.botId, 'update bot');
+  setCachedBot(bot.botId, { status: 'tm', bot: saved });
 }
 
 function agentBlueprintBackendConfigurationUrl(agentBlueprintId: string): string {
@@ -307,8 +311,7 @@ export async function setAgentBlueprintBackendConfiguration(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to set agent blueprint backend configuration: ${response.status}${error ? ` ${error}` : ''}`);
+    throw new Error(await formatHttpError(response, 'set agent blueprint backend configuration'));
   }
 }
 
@@ -330,7 +333,6 @@ export async function clearAgentBlueprintBackendConfiguration(
   });
 
   if (!response.ok && response.status !== 404) {
-    const error = await response.text();
-    throw new Error(`Failed to clear agent blueprint backend configuration: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, 'clear agent blueprint backend configuration'));
   }
 }

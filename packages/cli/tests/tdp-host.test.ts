@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { TDP_HOST, TDP_BASE_URL, TDP_V2_BASE_URL } from '../src/utils/tdp-host.js';
+import { TDP_HOST, TDP_V2_BASE_URL } from '../src/utils/tdp-host.js';
 import { teamsDevPortalScopes } from '../src/auth/config.js';
 import { installLink, portalLink } from '../src/apps/links.js';
 
 describe('production TDP routing', () => {
-  it('uses production for legacy and v2 APIs', () => {
+  it('uses production for the portal and v2 API', () => {
     expect(TDP_HOST).toBe('https://dev.teams.microsoft.com');
-    expect(TDP_BASE_URL).toBe('https://dev.teams.microsoft.com/api');
     expect(TDP_V2_BASE_URL).toBe('https://dev.teams.microsoft.com/cosmicprodamer');
   });
 

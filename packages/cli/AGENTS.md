@@ -33,6 +33,8 @@ For error conditions, throw `CliError` from `src/utils/errors.ts`:
 throw new CliError("AUTH_REQUIRED", "Not logged in.", "Run `teams login` first.");
 ```
 
+Use `formatHttpError(response, action, alreadyReadBody?)` from `src/utils/errors.ts` for HTTP failure messages. It separates CLI context and HTTP status from the labeled server response. Keep caller-specific error codes and guidance; pass an already-read body to avoid consuming it twice.
+
 Wrap command `.action()` handlers with `wrapAction()` — it catches `CliError` and unknown errors, routes to JSON or human output, and handles `ExitPromptError` gracefully. In interactive menus (not wrapped by `wrapAction`), catch errors inline with `logger.error()`.
 
 **HTTP/API helper modules (for example, `src/apps/api.ts` and similar transport/helper code) must never log directly.** Functions like `updateAppDetails`, `uploadIcon`, and other API layer code should return metadata (e.g., `result.versionBumped`) instead of calling `logger`. Only command-layer code should log, because it knows whether the caller is in `--json` mode, has active spinners, etc. Logging from API helpers corrupts `--json` output and breaks spinner rendering. This restriction does not apply to interactive/UI modules that also live under `src/apps/`.
@@ -128,10 +130,10 @@ Before creating a PR:
 
 ## AAD App Creation — Use TDP, Not Graph API
 
-Create AAD apps via TDP's `/aadapp/v2` endpoint (`createAadAppViaTdp` in `src/apps/tdp.ts`), NOT via Graph API directly. TDP's backend creates the service principal server-side, which is required for single-tenant bot registration.
+Create AAD apps via TDP's `/v1.0/aadapplications` endpoint (`createAadAppViaTdp` in `src/apps/tdp.ts`), NOT via Graph API directly. Service Tree-attributed creation uses `/v1.0/aadapplications/microsoftTenantBots`, requires an explicit `myOrg` audience, and is restricted to the Microsoft corporate tenant. TDP handles service-principal creation server-side.
 
 - `isSingleTenant`: Always `true` on bot registration (SFI requirement)
-- TDP returns a different `id` than Graph's object ID — use `getAadAppByClientId` to look up the Graph object ID before calling `addPassword`
+- Use `getAadAppByClientId` to resolve the Graph object ID before calling `addPassword`; do not substitute the client ID for the object ID.
 - Graph replication lag may require retries after TDP creates the app
 
 ## Tenant Cross-Validation

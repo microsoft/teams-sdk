@@ -1,9 +1,8 @@
-import {
-  fetchAppDetailsV2,
-  updateAppDetails,
-  type UpdateAppDetailsResult,
-} from '../../../apps/api.js';
-import type { RscPermissionEntry, AppAuthorization } from '../../../apps/types.js';
+import { fetchAppProfile, updateAppDefinition, type UpdateAppDetailsResult } from '../../../apps/api.js';
+import { toDefinitionResult } from '../../../apps/definition.js';
+import type { ApplicationManifest, ManifestUpdates, RscPermissionEntry } from '../../../apps/types.js';
+import { findPermission } from '../../../apps/rsc-catalog.js';
+import { CliError } from '../../../utils/errors.js';
 
 /** Composite key for deduplication: "name|type" */
 function permKey(p: RscPermissionEntry): string {
@@ -15,6 +14,10 @@ export interface RscDiffResult {
   removed: RscPermissionEntry[];
   unchanged: RscPermissionEntry[];
   final: RscPermissionEntry[];
+}
+
+export interface SetRscPermissionsResult extends UpdateAppDetailsResult {
+  diff: RscDiffResult;
 }
 
 /** Deduplicate entries by composite key, preserving first occurrence. */
@@ -60,39 +63,24 @@ export async function listRscPermissions(
   token: string,
   teamsAppId: string
 ): Promise<RscPermissionEntry[]> {
-  const details = await fetchAppDetailsV2(token, teamsAppId);
-  return details.authorization?.permissions?.resourceSpecific ?? [];
+  const { app } = await fetchAppProfile(token, teamsAppId);
+  return app.appProfile.appDetails.applicationManifest.authorization?.permissions?.resourceSpecific ?? [];
 }
 
 /**
- * Build an authorization update that preserves sibling fields (e.g. orgWide)
- * while only replacing resourceSpecific.
+ * RSC permissions require webApplicationInfo.id in the manifest.
  */
-async function buildAuthorizationUpdate(
-  token: string,
-  teamsAppId: string,
+function buildAuthorizationUpdate(
+  manifest: ApplicationManifest,
   newResourceSpecific: RscPermissionEntry[]
-): Promise<{ authorization: AppAuthorization; webApplicationInfoId?: string }> {
-  const details = await fetchAppDetailsV2(token, teamsAppId);
-  const currentAuth = details.authorization ?? {};
-  const currentPerms = currentAuth.permissions ?? {};
-
-  const update: { authorization: AppAuthorization; webApplicationInfoId?: string } = {
+): ManifestUpdates {
+  return {
     authorization: {
-      ...currentAuth,
-      permissions: {
-        ...currentPerms,
-        resourceSpecific: newResourceSpecific,
-      },
+      permissions: { resourceSpecific: newResourceSpecific.map(permission => ({ ...permission })) },
     },
+    ...(!manifest.webApplicationInfo?.id && newResourceSpecific.length > 0
+      ? { webApplicationInfo: { id: manifest.id } } : {}),
   };
-
-  // RSC permissions require webApplicationInfo.id in the manifest
-  if (!details.webApplicationInfoId && newResourceSpecific.length > 0) {
-    update.webApplicationInfoId = details.appId;
-  }
-
-  return update;
 }
 
 /**
@@ -108,26 +96,22 @@ export async function addRscPermissions(
   skipped: RscPermissionEntry[];
   updateResult?: UpdateAppDetailsResult;
 }> {
-  const current = await listRscPermissions(token, teamsAppId);
-  const existingKeys = new Set(current.map(permKey));
-
   const added: RscPermissionEntry[] = [];
   const skipped: RscPermissionEntry[] = [];
-
-  for (const perm of permissions) {
-    if (existingKeys.has(permKey(perm))) {
-      skipped.push(perm);
-    } else {
-      added.push(perm);
+  const result = await updateAppDefinition(token, teamsAppId, manifest => {
+    const current = manifest.authorization?.permissions?.resourceSpecific ?? [];
+    const existingKeys = new Set(current.map(permKey));
+    for (const perm of permissions) {
+      if (existingKeys.has(permKey(perm))) {
+        skipped.push(perm);
+      } else {
+        added.push(perm);
+        existingKeys.add(permKey(perm));
+      }
     }
-  }
-
-  let updateResult: UpdateAppDetailsResult | undefined;
-  if (added.length > 0) {
-    const merged = [...current, ...added];
-    const update = await buildAuthorizationUpdate(token, teamsAppId, merged);
-    updateResult = await updateAppDetails(token, teamsAppId, update);
-  }
+    return added.length ? buildAuthorizationUpdate(manifest, [...current, ...added]) : {};
+  });
+  const updateResult = added.length ? toDefinitionResult(result) : undefined;
 
   return { added, skipped, updateResult };
 }
@@ -141,40 +125,64 @@ export async function removeRscPermissions(
   teamsAppId: string,
   permissionNames: string[]
 ): Promise<{ removed: string[]; notFound: string[]; updateResult?: UpdateAppDetailsResult }> {
-  const current = await listRscPermissions(token, teamsAppId);
-  const currentNames = new Set(current.map((p) => p.name));
-
   const removed: string[] = [];
   const notFound: string[] = [];
-
-  for (const name of permissionNames) {
-    if (currentNames.has(name)) {
-      removed.push(name);
-    } else {
-      notFound.push(name);
+  const result = await updateAppDefinition(token, teamsAppId, manifest => {
+    const current = manifest.authorization?.permissions?.resourceSpecific ?? [];
+    const currentNames = new Set(current.map(p => p.name));
+    for (const name of permissionNames) {
+      if (currentNames.has(name)) removed.push(name);
+      else notFound.push(name);
     }
-  }
-
-  let updateResult: UpdateAppDetailsResult | undefined;
-  if (removed.length > 0) {
     const removedSet = new Set(removed);
-    const filtered = current.filter((p) => !removedSet.has(p.name));
-    const update = await buildAuthorizationUpdate(token, teamsAppId, filtered);
-    updateResult = await updateAppDetails(token, teamsAppId, update);
-  }
+    return removed.length
+      ? buildAuthorizationUpdate(manifest, current.filter(p => !removedSet.has(p.name))) : {};
+  });
+  const updateResult = removed.length ? toDefinitionResult(result) : undefined;
 
   return { removed, notFound, updateResult };
 }
 
-/**
- * Set the exact RSC permissions for an app (atomic replace).
- * Used by the interactive scope editor to apply the diff in a single API call.
- */
+/** Apply only explicit interactive edits to the latest permissions. */
+export async function applyRscPermissionChanges(
+  token: string,
+  teamsAppId: string,
+  added: RscPermissionEntry[],
+  removed: RscPermissionEntry[]
+): Promise<SetRscPermissionsResult> {
+  const removedKeys = new Set(removed.map(permKey));
+  let diff: RscDiffResult = { added: [], removed: [], unchanged: [], final: [] };
+  const result = await updateAppDefinition(token, teamsAppId, manifest => {
+    const current = manifest.authorization?.permissions?.resourceSpecific ?? [];
+    const desired = [...current.filter(permission => !removedKeys.has(permKey(permission))), ...added];
+    diff = diffRscPermissions(current, desired);
+    return diff.added.length || diff.removed.length ? buildAuthorizationUpdate(manifest, diff.final) : {};
+  });
+  return { ...toDefinitionResult(result), diff };
+}
+
+/** Set the exact RSC permissions for an app (conditional full replacement). */
 export async function setRscPermissions(
   token: string,
   teamsAppId: string,
-  permissions: RscPermissionEntry[]
-): Promise<UpdateAppDetailsResult> {
-  const update = await buildAuthorizationUpdate(token, teamsAppId, permissions);
-  return updateAppDetails(token, teamsAppId, update);
+  permissions: RscPermissionEntry[],
+  options?: { catalogOnly?: boolean }
+): Promise<SetRscPermissionsResult> {
+  let diff: RscDiffResult = { added: [], removed: [], unchanged: [], final: [] };
+  const result = await updateAppDefinition(token, teamsAppId, manifest => {
+    const current = manifest.authorization?.permissions?.resourceSpecific ?? [];
+    if (options?.catalogOnly) {
+      const dropped = current.filter(permission => findPermission(permission.name) === null);
+      if (dropped.length) {
+        throw new CliError(
+          'VALIDATION_CONFLICT',
+          `This app has non-catalog permissions that would be removed: ${dropped.map(p => p.name).join(', ')}`,
+          'Remove them first with `teams app rsc remove`, then re-run this command. Use `add`/`remove` instead of `set` if you need to keep custom permissions.'
+        );
+      }
+    }
+    diff = diffRscPermissions(current, permissions);
+    return diff.added.length || diff.removed.length ? buildAuthorizationUpdate(manifest, diff.final) : {};
+  });
+  return { ...toDefinitionResult(result), diff };
 }
