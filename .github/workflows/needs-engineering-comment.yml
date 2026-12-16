@@ -13,6 +13,11 @@ permissions:
 jobs:
   comment:
     if: github.event.label.name == 'needs-engineering'
+    # One run at a time per issue or discussion, so a quick remove-and-reapply
+    # can't post the comment twice. A queued run waits instead of canceling the active one.
+    concurrency:
+      group: needs-engineering-${{ github.event.issue.node_id || github.event.discussion.node_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Post handover comment once per item
