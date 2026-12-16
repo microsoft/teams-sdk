@@ -4,26 +4,37 @@ name: Issue title language marker
 # can see the language without opening the issue:
 #   [TS] [C#] [PY]  from "Languages affected" in the SDK issue form (several allowed, e.g. [TS][PY])
 #   [Any]           "Not language-specific or not sure"
-#   [CLI]           issues with the area-cli label (CLI issue form, or added by CAPE)
+#   [CLI]           issues with the area-cli label (CLI issue form, or added by CAPE);
+#                   removing area-cli restores the language marker
 # Issues without the form field (for example, transferred from a language repo) are
 # left unchanged and logged; CAPE adds the marker during triage.
 
 on:
   issues:
-    types: [opened, edited, labeled]
+    types: [opened, edited, labeled, unlabeled]
 
 permissions:
   issues: write
 
 jobs:
   prefix:
+    # One run at a time per issue; a queued run waits instead of canceling the active one.
+    concurrency:
+      group: issue-title-prefix-${{ github.event.issue.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Set title marker
         uses: actions/github-script@v7
         with:
           script: |
-            const issue = context.payload.issue;
+            // Read the current issue, not the event snapshot, so an older run
+            // can't overwrite a newer title edit.
+            const { data: issue } = await github.rest.issues.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.issue.number,
+            });
             const labels = (issue.labels || []).map(l => l.name);
             const existing = /^(\[(TS|C#|PY|Any|CLI)\])+:?\s*/;
 
