@@ -1,0 +1,79 @@
+name: Report a Teams SDK issue
+description: Report a bug in the Teams SDK for TypeScript, C#, or Python, or in the Teams platform
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue. Please include enough detail for us to reproduce it.
+
+        **Don't include secrets**, such as passwords, tokens, app secrets, or connection strings, or any personal data. To report a security vulnerability, don't file a public issue: follow the [security policy](https://github.com/microsoft/teams-sdk/security/policy).
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and what you were trying to do.
+      placeholder: Tell us what went wrong.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Share the exact steps or code that reproduce the issue.
+      placeholder: |
+        1. Install package '...'
+        2. Run code '...'
+        3. See error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What actually happened? Include error output or stack traces.
+      render: shell
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: SDK version
+      description: Which version of the Teams SDK are you using? Leave blank if the issue isn't in the SDK.
+      placeholder: e.g., 2.0.0
+    validations:
+      required: false
+
+  - type: dropdown
+    id: languages
+    attributes:
+      label: Languages affected
+      description: Which languages did you see this issue in? Select all that apply. If the issue isn't in the SDK, or you're not sure, select "Not language-specific or not sure".
+      multiple: true
+      options:
+        - TypeScript
+        - C#
+        - Python
+        - Not language-specific or not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Add any other context, related links, logs, or screenshots here.
+    validations:
+      required: false
