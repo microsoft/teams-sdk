@@ -21,10 +21,12 @@ permissions:
 
 jobs:
   prefix:
-    # One run at a time per issue; a queued run waits instead of canceling the active one.
+    # One run at a time per issue. Every queued run waits its turn (queue: max) instead of
+    # replacing an earlier pending run, so a body edit's language labels are never skipped.
     concurrency:
       group: issue-title-prefix-${{ github.event.issue.number }}
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     steps:
       - name: Set title marker and language labels
