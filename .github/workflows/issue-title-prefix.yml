@@ -6,9 +6,9 @@ name: Issue title language marker
 #   [Any]           "Not language-specific or not sure"
 #   [CLI]           issues with the area-cli label (CLI issue form, or added by CAPE);
 #                   removing area-cli restores the language marker
-# Also adds a label for each selected language (TS, .NET, PY). Labels are only added,
-# never removed, so manual triage changes are kept. [Any] and [CLI] issues get no
-# language label.
+# Also adds a label for each selected language (TS, .NET, PY), only when the issue is
+# opened or its body is edited, so a language label removed during triage stays removed.
+# Labels are never removed. [Any] and [CLI] issues get no language label.
 # Issues without the form field (for example, transferred from a language repo) are
 # left unchanged and logged; CAPE adds the marker during triage.
 
@@ -61,7 +61,12 @@ jobs:
               langLabels = langs.map(l => l.label);
             }
 
-            const missing = langLabels.filter(l => !labels.includes(l));
+            // Language labels only on open or body edit; label events only update the title,
+            // so removing a language label by hand isn't undone.
+            const action = context.payload.action;
+            const bodyChanged = action === 'opened' ||
+              (action === 'edited' && context.payload.changes && context.payload.changes.body);
+            const missing = bodyChanged ? langLabels.filter(l => !labels.includes(l)) : [];
             if (missing.length) {
               await github.rest.issues.addLabels({
                 owner: context.repo.owner,
