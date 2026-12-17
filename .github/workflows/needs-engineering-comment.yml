@@ -1,0 +1,79 @@
+name: Needs engineering handover comment
+
+on:
+  issues:
+    types: [labeled]
+  discussion:
+    types: [labeled]
+
+permissions:
+  issues: write
+  discussions: write
+
+jobs:
+  comment:
+    if: github.event.label.name == 'needs-engineering'
+    # One run at a time per issue or discussion, so a quick remove-and-reapply
+    # can't post the comment twice. A queued run waits instead of canceling the active one.
+    concurrency:
+      group: needs-engineering-${{ github.event.issue.node_id || github.event.discussion.node_id }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post handover comment once per item
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const marker = '<!-- needs-engineering-handover -->';
+            const text = "Thanks for the report. We've shared this with the Teams engineering team for investigation and will update this thread when we know more.";
+            const body = `${marker}\n${text}`;
+            const { owner, repo } = context.repo;
+            // Only count the marker in comments this workflow posted, so a pasted copy can't suppress the handover.
+            // REST returns the bot login as 'github-actions[bot]', GraphQL as 'github-actions'.
+            const postedByWorkflow = (c, login) =>
+              (login === 'github-actions[bot]' || login === 'github-actions') && c.body && c.body.includes(marker);
+
+            if (context.eventName === 'issues') {
+              const issue_number = context.payload.issue.number;
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner, repo, issue_number, per_page: 100,
+              });
+              if (comments.some(c => postedByWorkflow(c, c.user && c.user.login))) {
+                core.info('Handover comment already posted; skipping.');
+                return;
+              }
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+              return;
+            }
+
+            // Discussions
+            const discussionId = context.payload.discussion.node_id;
+            let cursor = null;
+            while (true) {
+              const res = await github.graphql(
+                `query($id: ID!, $cursor: String) {
+                  node(id: $id) {
+                    ... on Discussion {
+                      comments(first: 100, after: $cursor) {
+                        nodes { body author { login } }
+                        pageInfo { hasNextPage endCursor }
+                      }
+                    }
+                  }
+                }`,
+                { id: discussionId, cursor }
+              );
+              const page = res.node.comments;
+              if (page.nodes.some(c => postedByWorkflow(c, c.author && c.author.login))) {
+                core.info('Handover comment already posted; skipping.');
+                return;
+              }
+              if (!page.pageInfo.hasNextPage) break;
+              cursor = page.pageInfo.endCursor;
+            }
+            await github.graphql(
+              `mutation($id: ID!, $body: String!) {
+                addDiscussionComment(input: { discussionId: $id, body: $body }) { comment { id } }
+              }`,
+              { id: discussionId, body }
+            );

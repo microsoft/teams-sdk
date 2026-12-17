@@ -1,12 +1,13 @@
-name: Teams Developer CLI issue
-description: Report a bug or packaging/install issue with @microsoft/teams.cli
-title: '[CLI]: '
-labels: ['bug']
+name: Report a Teams Developer CLI issue
+description: Report a bug or install issue with the Teams Developer CLI (@microsoft/teams.cli)
+labels: ["bug", "area-cli"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a Teams Developer CLI issue. Please include enough detail for us to reproduce the problem.
+        Thanks for reporting a Teams Developer CLI issue. Please include enough detail for us to reproduce it.
+
+        **Don't include secrets**, such as passwords, tokens, app secrets, or connection strings, or any personal data. To report a security vulnerability, don't file a public issue: follow the [security policy](https://github.com/microsoft/teams-sdk/security/policy).
 
   - type: textarea
     id: description
@@ -25,7 +26,7 @@ body:
       placeholder: |
         1. Run `npm install -g @microsoft/teams.cli`
         2. Run `teams ...`
-        3. See error ...
+        3. See error
     validations:
       required: true
 
@@ -41,17 +42,17 @@ body:
     id: actual
     attributes:
       label: Actual behavior
-      description: What actually happened? Include error output, stack traces, or screenshots if useful.
+      description: What actually happened? Include error output or stack traces.
       render: shell
     validations:
-      required: false
+      required: true
 
   - type: input
     id: cli-version
     attributes:
       label: CLI version
       description: Run `teams --version`.
-      placeholder: e.g., 3.0.0
+      placeholder: e.g., 3.1.0
     validations:
       required: true
 
@@ -74,8 +75,8 @@ body:
         - pnpm global install
         - yarn global install
         - npx
-        - local repo checkout
-        - other
+        - Local repo checkout
+        - Other
     validations:
       required: true
 
