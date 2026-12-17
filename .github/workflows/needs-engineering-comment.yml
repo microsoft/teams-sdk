@@ -28,13 +28,17 @@ jobs:
             const text = "Thanks for the report. We've shared this with the Teams engineering team for investigation and will update this thread when we know more.";
             const body = `${marker}\n${text}`;
             const { owner, repo } = context.repo;
+            // Only count the marker in comments this workflow posted, so a pasted copy can't suppress the handover.
+            // REST returns the bot login as 'github-actions[bot]', GraphQL as 'github-actions'.
+            const postedByWorkflow = (c, login) =>
+              (login === 'github-actions[bot]' || login === 'github-actions') && c.body && c.body.includes(marker);
 
             if (context.eventName === 'issues') {
               const issue_number = context.payload.issue.number;
               const comments = await github.paginate(github.rest.issues.listComments, {
                 owner, repo, issue_number, per_page: 100,
               });
-              if (comments.some(c => c.body && c.body.includes(marker))) {
+              if (comments.some(c => postedByWorkflow(c, c.user && c.user.login))) {
                 core.info('Handover comment already posted; skipping.');
                 return;
               }
@@ -51,7 +55,7 @@ jobs:
                   node(id: $id) {
                     ... on Discussion {
                       comments(first: 100, after: $cursor) {
-                        nodes { body }
+                        nodes { body author { login } }
                         pageInfo { hasNextPage endCursor }
                       }
                     }
@@ -60,7 +64,7 @@ jobs:
                 { id: discussionId, cursor }
               );
               const page = res.node.comments;
-              if (page.nodes.some(c => c.body && c.body.includes(marker))) {
+              if (page.nodes.some(c => postedByWorkflow(c, c.author && c.author.login))) {
                 core.info('Handover comment already posted; skipping.');
                 return;
               }
