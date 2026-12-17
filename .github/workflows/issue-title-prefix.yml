@@ -6,6 +6,9 @@ name: Issue title language marker
 #   [Any]           "Not language-specific or not sure"
 #   [CLI]           issues with the area-cli label (CLI issue form, or added by CAPE);
 #                   removing area-cli restores the language marker
+# Also adds a label for each selected language (TS, .NET, PY). Labels are only added,
+# never removed, so manual triage changes are kept. [Any] and [CLI] issues get no
+# language label.
 # Issues without the form field (for example, transferred from a language repo) are
 # left unchanged and logged; CAPE adds the marker during triage.
 
@@ -24,7 +27,7 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
-      - name: Set title marker
+      - name: Set title marker and language labels
         uses: actions/github-script@v7
         with:
           script: |
@@ -39,6 +42,7 @@ jobs:
             const existing = /^(\[(TS|C#|PY|Any|CLI)\])+:?\s*/;
 
             let marker = '';
+            let langLabels = [];
             if (labels.includes('area-cli')) {
               marker = '[CLI]';
             } else {
@@ -48,12 +52,24 @@ jobs:
                 return;
               }
               const picked = m[1].split(',').map(s => s.trim());
-              const map = { 'TypeScript': '[TS]', 'C#': '[C#]', 'Python': '[PY]' };
-              marker = ['TypeScript', 'C#', 'Python']
-                .filter(l => picked.includes(l))
-                .map(l => map[l])
-                .join('');
-              if (!marker) marker = '[Any]';
+              const langs = [
+                { option: 'TypeScript', marker: '[TS]', label: 'TS' },
+                { option: 'C#', marker: '[C#]', label: '.NET' },
+                { option: 'Python', marker: '[PY]', label: 'PY' },
+              ].filter(l => picked.includes(l.option));
+              marker = langs.map(l => l.marker).join('') || '[Any]';
+              langLabels = langs.map(l => l.label);
+            }
+
+            const missing = langLabels.filter(l => !labels.includes(l));
+            if (missing.length) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                labels: missing,
+              });
+              core.info(`Labels added: ${missing.join(', ')}`);
             }
 
             const bare = issue.title.replace(existing, '').trim();
