@@ -196,7 +196,7 @@ export async function applyManifestUpdate(
     };
   }
 
-  await uploadManifestFromPackage(options.token, packageBuffer, JSON.stringify(manifest, null, 2));
+  await uploadManifestFromPackage(options.token, options.teamsAppId, packageBuffer, JSON.stringify(manifest, null, 2));
 
   const shouldVerify = options.verifyUpload !== false;
   const unpreservedChanges = shouldVerify

@@ -12,7 +12,7 @@ This is a Microsoft Teams bot template that includes a personal tab built with V
 This template serves a personal tab at `/tabs/test`. After creating your app, add a static tab entry to the manifest:
 
 ```bash
-teams app manifest download <appId> manifest.json
+teams app manifest download <teamsAppId> manifest.json
 ```
 
 Add the following to the `staticTabs` array in `manifest.json`:
@@ -30,7 +30,7 @@ Add the following to the `staticTabs` array in `manifest.json`:
 Then upload the updated manifest:
 
 ```bash
-teams app manifest upload manifest.json <appId>
+teams app manifest upload manifest.json <teamsAppId>
 ```
 
 ## Getting Started

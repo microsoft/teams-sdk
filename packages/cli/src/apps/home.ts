@@ -1,10 +1,10 @@
 import { select } from '@inquirer/prompts';
 import pc from 'picocolors';
 import type { AppSummary, AppDetails } from './types.js';
-import { fetchApp, fetchAppDetailsV2 } from './api.js';
+import { fetchAppProfile, toAppDetails } from './api.js';
 import { fetchBot } from './tdp.js';
 import { getBotCommunicationConfiguration } from './bot-communication.js';
-import { getCachedAppDetails } from './app-details-cache.js';
+import { getCachedAppDetails, setCachedAppDetails } from './app-details-cache.js';
 import { getCachedBot } from './bot-cache.js';
 import { logger } from '../utils/logger.js';
 import { openInBrowser, printLinkBanner } from '../utils/browser.js';
@@ -23,7 +23,7 @@ export interface AppDetailData {
  * Fetch full app details including bot endpoint and messaging mode.
  */
 export async function fetchAppDetail(
-  appSummary: AppSummary,
+  appSummary: Pick<AppSummary, 'teamsAppId'>,
   token: string,
   silent = false
 ): Promise<{ appDetails: AppDetails; endpoint: string | null; socketMode: boolean | null }> {
@@ -39,24 +39,11 @@ export async function fetchAppDetail(
 
   let appDetails: AppDetails;
   try {
-    appDetails = await fetchAppDetailsV2(token, appSummary.teamsAppId);
-  } catch {
-    const basicApp = await fetchApp(token, appSummary.teamsAppId);
-    appDetails = {
-      ...basicApp,
-      shortName: basicApp.appName ?? '',
-      longName: '',
-      shortDescription: '',
-      longDescription: '',
-      developerName: '',
-      websiteUrl: '',
-      privacyUrl: '',
-      termsOfUseUrl: '',
-      manifestVersion: '',
-      webApplicationInfoId: '',
-      mpnId: '',
-      accentColor: '',
-    } as AppDetails;
+    appDetails = cachedDetails ?? toAppDetails((await fetchAppProfile(token, appSummary.teamsAppId)).app);
+    setCachedAppDetails(appSummary.teamsAppId, appDetails);
+  } catch (error) {
+    spinner.stop();
+    throw error;
   }
 
   let endpoint: string | null = null;

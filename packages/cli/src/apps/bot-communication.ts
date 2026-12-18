@@ -1,5 +1,5 @@
 import { apiFetch } from '../utils/http.js';
-import { CliError } from '../utils/errors.js';
+import { CliError, formatHttpError } from '../utils/errors.js';
 import { TDP_V2_BASE_URL } from '../utils/tdp-host.js';
 
 export type MessageNotificationMode = 'atMentionedMessagesOnly' | 'allMessages' | 'unknownFutureValue';
@@ -95,9 +95,7 @@ function communicationConfigurationUrl(clientId: string): string {
 }
 
 async function toApiError(action: string, response: Response): Promise<CliError> {
-  const body = await response.text();
-  const detail = body ? ` ${body}` : '';
-  const message = `Failed to ${action}: ${response.status}${detail}`;
+  const message = await formatHttpError(response, action);
 
   if (response.status === 401) {
     return new CliError('AUTH_TOKEN_FAILED', message, 'Run `teams login` and try again.', 401);
@@ -105,7 +103,7 @@ async function toApiError(action: string, response: Response): Promise<CliError>
   if (response.status === 403) {
     return new CliError(
       'API_ERROR',
-      `Failed to ${action}: access denied (403). This feature is only available for new bots currently. ` +
+      `${message} This feature is only available for new bots currently. ` +
         'Support for existing bots is coming soon.',
       undefined,
       403

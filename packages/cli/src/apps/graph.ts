@@ -1,4 +1,5 @@
 import { apiFetch } from '../utils/http.js';
+import { formatHttpError } from '../utils/errors.js';
 
 function authHeader(token: string): string {
   return 'Bearer ' + token;
@@ -53,8 +54,7 @@ export async function createAadApp(token: string, displayName: string): Promise<
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to create AAD app: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, 'create AAD app'));
   }
 
   return response.json();
@@ -68,8 +68,7 @@ export async function getAadAppByClientId(token: string, clientId: string): Prom
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up AAD app: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, 'look up AAD app'));
   }
 
   const data = (await response.json()) as { value: AadApp[] };
@@ -95,8 +94,7 @@ export async function getServicePrincipalByAppId(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up service principal: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `look up service principal`));
   }
 
   const data = (await response.json()) as { value: { id: string; '@odata.type'?: string }[] };
@@ -120,8 +118,7 @@ export async function getAadAppFull(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to get AAD app: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, 'get AAD app'));
   }
 
   return response.json();
@@ -145,8 +142,7 @@ export async function updateAadApp(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to update AAD app: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, 'update AAD app'));
   }
 }
 
@@ -175,8 +171,7 @@ export async function createClientSecret(
   );
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to create client secret: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, 'create client secret'));
   }
 
   return response.json();
@@ -242,8 +237,7 @@ export async function getBlueprintToken(tenantId: string, clientId: string, clie
         return data.access_token;
       }
 
-      const error = await response.text();
-      throw new Error(`Failed to authenticate as the agent blueprint: ${response.status} ${error}`);
+      throw new Error(await formatHttpError(response, `authenticate as the agent blueprint`));
     },
     // AADSTS7000215 right after minting a secret is almost always
     // replication lag, not a genuinely wrong secret -- retry. Any other
@@ -285,8 +279,7 @@ export async function createAgentIdentity(blueprintToken: string, params: Create
       });
 
       if (!response.ok) {
-        const error = await response.text();
-        throw new Error(`Failed to create agent identity: ${response.status} ${error}`);
+        throw new Error(await formatHttpError(response, `create agent identity`));
       }
 
       return response.json();
@@ -338,8 +331,7 @@ export async function createAgenticUser(adminToken: string, params: CreateAgenti
       });
 
       if (!response.ok) {
-        const error = await response.text();
-        throw new Error(`Failed to create agentic user: ${response.status} ${error}`);
+        throw new Error(await formatHttpError(response, `create agentic user`));
       }
 
       return response.json();
@@ -387,8 +379,7 @@ export async function createAgentBlueprint(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to create agent blueprint: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `create agent blueprint`));
   }
 
   return response.json();
@@ -419,8 +410,7 @@ export async function addBlueprintSecret(token: string, blueprintObjectId: strin
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to add blueprint client secret: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `add blueprint client secret`));
   }
 
   return response.json();
@@ -455,8 +445,7 @@ export async function createAgentBlueprintPrincipal(
   );
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to create agent blueprint principal: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `create agent blueprint principal`));
   }
 
   return response.json();
@@ -490,8 +479,7 @@ export async function grantAgentIdentityCreateAsManagerRole(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to grant AgentIdentity.CreateAsManager role: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `grant AgentIdentity.CreateAsManager role`));
   }
 }
 
@@ -539,8 +527,7 @@ export async function setDelegatedPermissions(
       headers: { Authorization: authHeader(token) },
     });
     if (!response.ok && response.status !== 404) {
-      const error = await response.text();
-      throw new Error(`Failed to revoke delegated permission grant for resource app ${resourceAppId}: ${response.status} ${error}`);
+      throw new Error(await formatHttpError(response, `revoke delegated permission grant for resource app ${resourceAppId}`));
     }
     return;
   }
@@ -555,8 +542,7 @@ export async function setDelegatedPermissions(
       body: JSON.stringify({ scope: scopes.join(' ') }),
     });
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to update delegated scope(s) "${scopes.join(', ')}" on resource app ${resourceAppId}: ${response.status} ${error}`);
+      throw new Error(await formatHttpError(response, `update delegated scope(s) "${scopes.join(', ')}" on resource app ${resourceAppId}`));
     }
     return;
   }
@@ -576,8 +562,7 @@ export async function setDelegatedPermissions(
     }),
   });
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to grant delegated scope(s) "${scopes.join(', ')}" on resource app ${resourceAppId}: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `grant delegated scope(s) "${scopes.join(', ')}" on resource app ${resourceAppId}`));
   }
 }
 
@@ -614,8 +599,7 @@ export async function listDelegatedPermissionGrants(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to list delegated permission grants: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `list delegated permission grants`));
   }
 
   const data = (await response.json()) as { value: { id: string; resourceId: string; scope: string }[] };
@@ -634,8 +618,7 @@ export async function getServicePrincipalById(token: string, id: string): Promis
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up service principal ${id}: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `look up service principal ${id}`));
   }
 
   return (await response.json()) as { id: string; appId: string };
@@ -667,8 +650,7 @@ export async function findDelegatedPermissionGrant(
   );
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up delegated permission grant for resource app ${resourceAppId}: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `look up delegated permission grant for resource app ${resourceAppId}`));
   }
 
   const data = (await response.json()) as { value: { id: string; scope: string }[] };
@@ -792,8 +774,7 @@ export async function setInheritableResourcePermissions(
     return;
   }
 
-  const error = await response.text();
-  throw new Error(`Failed to configure inheritable permissions for resource app ${resourceAppId}: ${response.status} ${error}`);
+  throw new Error(await formatHttpError(response, `configure inheritable permissions for resource app ${resourceAppId}`));
 }
 
 export interface InheritablePermissionEntry {
@@ -822,8 +803,7 @@ export async function listInheritablePermissions(token: string, blueprintObjectI
       );
 
       if (!response.ok) {
-        const error = await response.text();
-        throw new Error(`Failed to list inheritable permissions: ${response.status} ${error}`);
+        throw new Error(await formatHttpError(response, `list inheritable permissions`));
       }
 
       const data = (await response.json()) as { value: InheritablePermissionEntry[] };
@@ -849,8 +829,7 @@ export async function deleteInheritablePermission(token: string, blueprintObject
   );
 
   if (!response.ok && response.status !== 404) {
-    const error = await response.text();
-    throw new Error(`Failed to remove inheritable permissions for resource app ${resourceAppId}: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `remove inheritable permissions for resource app ${resourceAppId}`));
   }
 }
 
@@ -883,8 +862,7 @@ export async function findAgentIdentitiesForBlueprint(token: string, blueprintId
     });
 
     if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`Failed to look up the blueprint's agent identities: ${response.status} ${error}`);
+      throw new Error(await formatHttpError(response, `look up the blueprint's agent identities`));
     }
 
     const data = (await response.json()) as { value: { id: string }[]; '@odata.nextLink'?: string };
@@ -908,8 +886,7 @@ export async function findAgenticUserForIdentity(
   );
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up the agent identity's agentic user: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `look up the agent identity's agentic user`));
   }
 
   const data = (await response.json()) as { value: { id: string }[] };
@@ -937,8 +914,7 @@ export async function getAgenticUserByIdOrUpn(
 
   if (response.status === 404) return undefined;
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up agentic user: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `look up agentic user`));
   }
 
   return response.json();
@@ -952,8 +928,7 @@ export async function deleteUser(token: string, userObjectId: string): Promise<v
   });
 
   if (!response.ok && response.status !== 404) {
-    const error = await response.text();
-    throw new Error(`Failed to delete agentic user: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `delete agentic user`));
   }
 }
 
@@ -964,8 +939,7 @@ export async function deleteApplication(token: string, appObjectId: string): Pro
   });
 
   if (!response.ok && response.status !== 404) {
-    const error = await response.text();
-    throw new Error(`Failed to delete agent blueprint: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `delete agent blueprint`));
   }
 }
 
@@ -982,8 +956,7 @@ export async function deleteServicePrincipal(token: string, spObjectId: string):
   });
 
   if (!response.ok && response.status !== 404) {
-    const error = await response.text();
-    throw new Error(`Failed to delete service principal: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `delete service principal`));
   }
 }
 
@@ -1005,8 +978,7 @@ export async function getOrganizationInfo(token: string): Promise<OrganizationIn
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up tenant organization info: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `look up tenant organization info`));
   }
 
   const data = (await response.json()) as {
@@ -1053,8 +1025,7 @@ export async function listSubscribedSkus(token: string): Promise<SubscribedSku[]
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up subscribed SKUs: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `look up subscribed SKUs`));
   }
 
   const data = (await response.json()) as {
@@ -1104,8 +1075,7 @@ export async function assignLicense(token: string, userId: string, skuId: string
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to assign license: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `assign license`));
   }
 }
 
@@ -1116,8 +1086,7 @@ export async function getAssignedLicenseSkuIds(token: string, userId: string): P
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up assigned licenses: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `look up assigned licenses`));
   }
 
   const data = (await response.json()) as { assignedLicenses?: Array<{ skuId: string }> };
@@ -1141,8 +1110,7 @@ export async function removeLicenses(token: string, userId: string, skuIds: stri
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to remove license: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `remove license`));
   }
 }
 
@@ -1158,8 +1126,7 @@ export async function updateUser(token: string, userId: string, updates: Record<
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to update user: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `update user`));
   }
 }
 
@@ -1184,7 +1151,6 @@ export async function updateServicePrincipal(
   });
 
   if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to update service principal: ${response.status} ${error}`);
+    throw new Error(await formatHttpError(response, `update service principal`));
   }
 }

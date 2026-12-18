@@ -47,13 +47,22 @@ describe('runCreateAgentIdentity', () => {
     expect(result).toEqual({ agentIdentityId: 'identity-1' });
   });
 
-  it('wraps a Graph failure in a CliError with AGENT_IDENTITY_FAILED', async () => {
+  it.each([
+    new Error('403 Forbidden'),
+    new Error('Failed to create agent identity: 403. Server response: Denied'),
+  ])('wraps a Graph failure in a CliError with AGENT_IDENTITY_FAILED: %s', async error => {
     mockGetBlueprintToken.mockResolvedValue('blueprint-token');
-    mockCreateAgentIdentity.mockRejectedValue(new Error('403 Forbidden'));
+    mockCreateAgentIdentity.mockRejectedValue(error);
 
     await expect(runCreateAgentIdentity('My Agent', 'bp-1', 'secret', account, false)).rejects.toMatchObject({
       code: 'AGENT_IDENTITY_FAILED',
       message: expect.stringContaining('403'),
     });
+  });
+
+  it('preserves an existing actionable CLI error and guidance', async () => {
+    const error = new CliError('AUTH_REQUIRED', 'Sign in first.', 'Run teams login.');
+    mockGetBlueprintToken.mockRejectedValue(error);
+    await expect(runCreateAgentIdentity('My Agent', 'bp-1', 'secret', account, false)).rejects.toBe(error);
   });
 });

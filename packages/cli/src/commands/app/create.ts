@@ -7,6 +7,7 @@ import {
   validateAppMetadata,
   validateAppMetadataField,
   validateEndpoint,
+  validateAadAppCreationOptions,
   type AzureContext,
   type BotLocation,
 } from '../../apps/index.js';
@@ -236,6 +237,11 @@ async function prepareAppCreate(
       options.outlineIcon ??= advancedOptions.manifest.icons.outlineIconPath;
     }
   }
+
+  validateAadAppCreationOptions({
+    serviceManagementReference,
+    signInAudience: SIGN_IN_AUDIENCE_BY_OPTION[signInAudienceOption],
+  });
 
   const colorIconPath = options.colorIcon;
   const outlineIconPath = options.outlineIcon;
