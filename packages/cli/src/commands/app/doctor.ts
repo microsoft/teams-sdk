@@ -2,7 +2,6 @@ import { Command } from 'commander';
 import pc from 'picocolors';
 import { getAccount, getTokenSilent, teamsDevPortalScopes, graphScopes } from '../../auth/index.js';
 import {
-  fetchAppDetailsV2,
   getAadAppByClientId,
   getAadAppFull,
   fetchBot,
@@ -21,6 +20,7 @@ import { outputJson } from '../../utils/json-output.js';
 import { pickApp } from '../../utils/app-picker.js';
 import { logger } from '../../utils/logger.js';
 import { createSilentSpinner } from '../../utils/spinner.js';
+import { fetchAppProfile, toAppDetails } from '../../apps/api.js';
 
 type CheckStatus = 'pass' | 'fail' | 'warn' | 'info';
 
@@ -32,7 +32,7 @@ interface CheckResult {
 }
 
 interface DoctorOutput {
-  appId: string;
+  teamsAppId: string;
   appName: string;
   checks: Array<{
     category: string;
@@ -730,9 +730,10 @@ async function runDoctor(appIdArg: string | undefined, json?: boolean): Promise<
 
   let details: AppDetails;
   try {
-    details = await fetchAppDetailsV2(tdpToken, appId);
+    details = toAppDetails((await fetchAppProfile(tdpToken, appId)).app);
   } catch (e) {
     spinner.error({ text: 'Failed to fetch app details' });
+    if (e instanceof CliError) throw e;
     throw new CliError(
       'NOT_FOUND_APP',
       e instanceof Error ? e.message : 'Failed to fetch app details.'
@@ -743,7 +744,7 @@ async function runDoctor(appIdArg: string | undefined, json?: boolean): Promise<
 
   const appName = details.shortName || details.appId;
   if (!json) {
-    logger.info(`\nDiagnosing: ${pc.bold(appName)} ${pc.dim(`(${details.appId})`)}`);
+    logger.info(`\nDiagnosing: ${pc.bold(appName)} ${pc.dim(`(${details.teamsAppId})`)}`);
   }
 
   const allResults: CheckResult[] = [];
@@ -828,9 +829,9 @@ async function runDoctor(appIdArg: string | undefined, json?: boolean): Promise<
   }
 }
 
-function emitDoctorJson(appId: string, appName: string, allResults: CheckResult[]): void {
+function emitDoctorJson(teamsAppId: string, appName: string, allResults: CheckResult[]): void {
   const result: DoctorOutput = {
-    appId,
+    teamsAppId,
     appName,
     checks: allResults,
     summary: {
@@ -846,7 +847,7 @@ function emitDoctorJson(appId: string, appName: string, allResults: CheckResult[
 
 export const appDoctorCommand = new Command('doctor')
   .description('Run diagnostic checks on a Teams app')
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID')
   .option('--json', '[OPTIONAL] Output as JSON')
   .action(
     wrapAction(async (appIdArg: string | undefined, options: { json?: boolean }) => {

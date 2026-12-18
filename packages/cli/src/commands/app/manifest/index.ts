@@ -1,6 +1,5 @@
 import { Command } from 'commander';
 import { input, select } from '@inquirer/prompts';
-import { fetchApp } from '../../../apps/index.js';
 import { pickApp } from '../../../utils/app-picker.js';
 import { isInteractive } from '../../../utils/interactive.js';
 import { downloadManifest, uploadManifestFromFile } from './actions.js';
@@ -34,7 +33,7 @@ export const appManifestCommand = new Command('manifest')
 
         if (action === 'download') {
           const picked = await pickApp();
-          const app = await fetchApp(picked.token, picked.app.teamsAppId);
+          const app = picked.app;
 
           const savePath = await input({
             message: `${app.appName ?? 'Unnamed'} — save manifest to (leave empty to print):`,
@@ -42,7 +41,7 @@ export const appManifestCommand = new Command('manifest')
           });
 
           try {
-            await downloadManifest(picked.token, app.appId, savePath || undefined);
+            await downloadManifest(picked.token, picked.app.teamsAppId, savePath || undefined);
           } catch (error) {
             logger.error(pc.red(error instanceof Error ? error.message : 'Unknown error'));
             if (error instanceof CliError && error.suggestion) {

@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AdmZip from 'adm-zip';
 import { createManifest, createManifestZip } from '../src/apps/manifest.js';
 import type { BotScope } from '../src/apps/manifest.js';
+import { buildDefinitionScopeUpdates } from '../src/apps/definition.js';
 
 vi.mock('../src/utils/interactive.js', () => ({
   isInteractive: () => true,
@@ -195,7 +196,7 @@ describe('createManifest copilotAgents', () => {
   });
 });
 
-describe('buildScopeUpdates', () => {
+describe('buildDefinitionScopeUpdates', () => {
   const baseApp = {
     teamsAppId: 'test-app-id',
     appId: 'test-app-id',
@@ -216,8 +217,7 @@ describe('buildScopeUpdates', () => {
   };
 
   it('adds copilotAgents block when copilot scope is added', async () => {
-    const { buildScopeUpdates } = await import('../src/commands/app/update.js');
-    const updates = buildScopeUpdates(baseApp, ['personal', 'copilot']);
+    const updates = buildDefinitionScopeUpdates(baseApp, ['personal', 'copilot']);
     expect(updates.copilotAgents).toEqual({
       customEngineAgents: [{ type: 'bot', id: 'test-bot-id' }],
     });
@@ -226,14 +226,36 @@ describe('buildScopeUpdates', () => {
   });
 
   it('removes copilotAgents block when copilot scope is removed', async () => {
-    const { buildScopeUpdates } = await import('../src/commands/app/update.js');
-    const updates = buildScopeUpdates(baseApp, ['personal', 'team']);
+    const updates = buildDefinitionScopeUpdates({
+      ...baseApp,
+      copilotAgents: { customEngineAgents: [{ type: 'bot', id: 'test-bot-id' }] },
+    }, ['personal', 'team']);
+    expect(updates).toHaveProperty('copilotAgents');
     expect(updates.copilotAgents).toBeUndefined();
   });
 
+  it('does not request agent deletion when the app has no Copilot declarations', () => {
+    expect(buildDefinitionScopeUpdates(baseApp, ['personal', 'team'])).not.toHaveProperty('copilotAgents');
+  });
+
+  it('does not mutate existing agent lists while enabling or disabling Copilot', () => {
+    const app = {
+      ...baseApp,
+      copilotAgents: {
+        declarativeAgents: null,
+        customEngineAgents: [{ type: 'bot', id: 'TEST-BOT-ID', functionsAs: 'agent' }],
+      },
+    };
+    const original = structuredClone(app);
+    const enabled = buildDefinitionScopeUpdates(app, ['copilot']);
+    const disabled = buildDefinitionScopeUpdates({ ...app, ...enabled }, ['personal', 'team']);
+    expect(app).toEqual(original);
+    expect(enabled).not.toHaveProperty('copilotAgents');
+    expect(disabled).toHaveProperty('copilotAgents', undefined);
+  });
+
   it('auto-includes personal when copilot is selected without it', async () => {
-    const { buildScopeUpdates } = await import('../src/commands/app/update.js');
-    const updates = buildScopeUpdates(baseApp, ['copilot']);
+    const updates = buildDefinitionScopeUpdates(baseApp, ['copilot']);
     expect(updates.bots?.[0]?.scopes).toContain('personal');
     expect(updates.bots?.[0]?.scopes).toContain('copilot');
     expect(updates.staticTabs).toEqual([
@@ -243,8 +265,7 @@ describe('buildScopeUpdates', () => {
   });
 
   it('adds personal tabs when personal scope is enabled', async () => {
-    const { buildScopeUpdates } = await import('../src/commands/app/update.js');
-    const updates = buildScopeUpdates({
+    const updates = buildDefinitionScopeUpdates({
       ...baseApp,
       bots: [{ botId: 'test-bot-id', scopes: ['team'] }],
     }, ['personal', 'team']);
@@ -256,8 +277,7 @@ describe('buildScopeUpdates', () => {
   });
 
   it('removes the conversation tab and an otherwise empty about tab when personal scope is disabled', async () => {
-    const { buildScopeUpdates } = await import('../src/commands/app/update.js');
-    const updates = buildScopeUpdates({
+    const updates = buildDefinitionScopeUpdates({
       ...baseApp,
       staticTabs: [
         { entityId: 'conversations', scopes: ['personal'] },
@@ -269,7 +289,6 @@ describe('buildScopeUpdates', () => {
   });
 
   it('preserves custom tabs, their metadata, and the about tab when personal scope is disabled', async () => {
-    const { buildScopeUpdates } = await import('../src/commands/app/update.js');
     const app = {
       ...baseApp,
       supportsChannelFeatures: 'tier1',
@@ -280,7 +299,7 @@ describe('buildScopeUpdates', () => {
       ],
     };
     const original = structuredClone(app);
-    const updates = buildScopeUpdates(app, ['groupChat']);
+    const updates = buildDefinitionScopeUpdates(app, ['groupChat']);
 
     expect(updates.staticTabs).toEqual(original.staticTabs.slice(1));
     expect(app).toEqual(original);
@@ -288,7 +307,6 @@ describe('buildScopeUpdates', () => {
   });
 
   it.each([false, true])('preserves implicit Chat-first ordering with an existing About tab: %s', async (hasAbout) => {
-    const { buildScopeUpdates } = await import('../src/commands/app/update.js');
     const customTab = { entityId: 'home', scopes: ['personal'], contentUrl: 'https://example.com/tab', objectId: 'home-id' };
     const aboutTab = { entityId: 'about', scopes: ['personal'], objectId: 'about-id' };
     const app = {
@@ -297,7 +315,7 @@ describe('buildScopeUpdates', () => {
       staticTabs: hasAbout ? [customTab, aboutTab] : [customTab],
     };
     const original = structuredClone(app);
-    const updates = buildScopeUpdates(app, ['personal', 'team']);
+    const updates = buildDefinitionScopeUpdates(app, ['personal', 'team']);
 
     expect(updates.staticTabs).toEqual([
       { entityId: 'conversations', scopes: ['personal'] },
@@ -305,32 +323,29 @@ describe('buildScopeUpdates', () => {
       hasAbout ? aboutTab : { entityId: 'about', scopes: ['personal'] },
     ]);
     expect(app).toEqual(original);
-    expect(buildScopeUpdates({ ...app, ...updates }, ['personal', 'team']).staticTabs).toEqual(updates.staticTabs);
+    expect(buildDefinitionScopeUpdates({ ...app, ...updates }, ['personal', 'team']).staticTabs).toEqual(updates.staticTabs);
   });
 
   it('preserves existing built-in tabs without duplicates', async () => {
-    const { buildScopeUpdates } = await import('../src/commands/app/update.js');
     const staticTabs = [
       { entityId: 'home', scopes: ['personal'], contentUrl: 'https://example.com/tab' },
       { entityId: 'conversations', scopes: ['personal'], objectId: 'chat-id' },
       { entityId: 'about', scopes: ['personal'], objectId: 'about-id' },
     ];
-    const updates = buildScopeUpdates({ ...baseApp, staticTabs }, ['personal', 'team']);
+    const updates = buildDefinitionScopeUpdates({ ...baseApp, staticTabs }, ['personal', 'team']);
 
     expect(updates.staticTabs).toEqual(staticTabs);
   });
 
   it('does not add a staticTabs property when personal scope is disabled and no tabs exist', async () => {
-    const { buildScopeUpdates } = await import('../src/commands/app/update.js');
-    const updates = buildScopeUpdates(baseApp, ['team']);
+    const updates = buildDefinitionScopeUpdates(baseApp, ['team']);
 
     expect(updates).not.toHaveProperty('staticTabs');
   });
 
   it('returns empty object when app has no bots', async () => {
-    const { buildScopeUpdates } = await import('../src/commands/app/update.js');
     const noBotApp = { ...baseApp, bots: undefined };
-    const updates = buildScopeUpdates(noBotApp, ['personal']);
+    const updates = buildDefinitionScopeUpdates(noBotApp, ['personal']);
     expect(updates).toEqual({});
   });
 });

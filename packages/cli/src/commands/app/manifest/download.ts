@@ -6,7 +6,7 @@ import { downloadManifest } from './actions.js';
 
 export const manifestDownloadCommand = new Command('download')
   .description('Download manifest from a Teams app')
-  .argument('[appId]', 'App ID')
+  .argument('[teamsAppId]', 'Teams app ID (teamsAppId from teams app list --json)')
   .argument('[file-path]', 'Output file path (displays to stdout if not provided)')
   .action(
     wrapAction(async (appIdArg: string | undefined, filePath: string | undefined) => {
@@ -40,7 +40,7 @@ export const manifestDownloadCommand = new Command('download')
         appId = appIdArg;
       } else {
         const picked = await pickApp();
-        appId = picked.app.appId;
+        appId = picked.app.teamsAppId;
         token = picked.token;
       }
 

@@ -139,7 +139,7 @@ describeWithEnv('--json output (requires auth)', () => {
     it('returns structured diagnostic checks with summary', () => {
       const { data, exitCode } = runJson(`${CLI} app doctor "${appId}" --json`);
       expect(exitCode).toBe(0);
-      expect(data.appId).toBe(appId);
+      expect(data.teamsAppId).toBe(appId);
       expect(typeof data.appName).toBe('string');
       expect((data.appName as string).length).toBeGreaterThan(0);
 
@@ -168,7 +168,7 @@ describeWithEnv('--json output (requires auth)', () => {
       const { stdout } = run(`${CLI} app doctor "${appId}" --json`);
       // stdout should be pure JSON — parse should succeed with no leftover
       const parsed = JSON.parse(stdout);
-      expect(parsed).toHaveProperty('appId');
+      expect(parsed).toHaveProperty('teamsAppId');
       // Re-stringify and compare to ensure no trailing text
       expect(stdout.trim()).toBe(JSON.stringify(parsed, null, 2));
     });

@@ -172,7 +172,7 @@ describe('validateTeamsManifestSchema', () => {
       '../src/apps/manifest-validation.js'
     );
     clearManifestSchemaValidationCache();
-    mockApiFetch.mockResolvedValue({ ok: false, status: 404, statusText: 'Not Found' });
+    mockApiFetch.mockResolvedValue(new Response('Schema not found', { status: 404, statusText: 'Not Found' }));
 
     const result = await validateTeamsManifestSchema(
       { ...validManifest, manifestVersion: '1.99' },
@@ -183,7 +183,7 @@ describe('validateTeamsManifestSchema', () => {
     expect(result.issues[0]).toEqual(
       expect.objectContaining({
         path: '$schema',
-        message: expect.stringContaining('Failed to fetch manifest schema'),
+        message: 'Failed to fetch manifest schema from https://developer.microsoft.com/json-schemas/teams/v1.99/MicrosoftTeams.schema.json: 404 Not Found. Server response: Schema not found',
       })
     );
   });

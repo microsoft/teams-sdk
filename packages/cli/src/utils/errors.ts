@@ -76,6 +76,16 @@ export class CliError extends Error {
   }
 }
 
+export async function formatHttpError(
+  response: Response,
+  action: string,
+  responseBody?: string
+): Promise<string> {
+  const detail = (responseBody ?? await response.text()).trim();
+  const status = `${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+  return `Failed to ${action}: ${status}.${detail ? ` Server response: ${detail}` : ''}`;
+}
+
 /**
  * Format and output an error, then exit.
  * JSON mode: structured JSON to stdout.

@@ -1,8 +1,8 @@
 import { search } from '@inquirer/prompts';
 import pc from 'picocolors';
-import { createSpinner } from 'nanospinner';
+import { createSilentSpinner } from './spinner.js';
 import { getAccount, getTokenSilent, teamsDevPortalScopes } from '../auth/index.js';
-import { fetchApps } from '../apps/index.js';
+import { fetchApps, toAppSummary } from '../apps/api.js';
 import type { AppSummary } from '../apps/types.js';
 import { isInteractive } from './interactive.js';
 import { CliError } from './errors.js';
@@ -22,8 +22,8 @@ export async function pickApp(): Promise<PickAppResult> {
   if (!isInteractive()) {
     throw new CliError(
       'VALIDATION_MISSING',
-      'Missing app ID.',
-      'Pass <appId> as the first argument in non-interactive mode.'
+      'Missing Teams app ID.',
+      'Pass <teamsAppId> as the first argument in non-interactive mode.'
     );
   }
 
@@ -37,13 +37,14 @@ export async function pickApp(): Promise<PickAppResult> {
     throw new CliError('AUTH_TOKEN_FAILED', 'Failed to get token.', 'Try `teams login` again.');
   }
 
-  const spinner = createSpinner('Fetching apps...').start();
+  const spinner = createSilentSpinner('Fetching apps...').start();
   let apps: AppSummary[];
   try {
-    apps = await fetchApps(token);
+    apps = (await fetchApps(token)).apps.map(toAppSummary);
     spinner.stop();
   } catch (error) {
     spinner.error({ text: 'Failed to fetch apps' });
+    if (error instanceof CliError) throw error;
     throw new CliError(
       'API_ERROR',
       error instanceof Error ? error.message : 'Failed to fetch apps'
@@ -55,7 +56,7 @@ export async function pickApp(): Promise<PickAppResult> {
     process.exit(0);
   }
 
-  logger.info(pc.dim(`Tip: pass ${pc.cyan('<appId>')} as the first argument to skip this prompt`));
+  logger.info(pc.dim(`Tip: pass ${pc.cyan('<teamsAppId>')} as the first argument to skip this prompt`));
 
   try {
     const app = await search({

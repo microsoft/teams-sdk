@@ -1,8 +1,6 @@
 /** Production Teams Developer Portal (TDP) endpoints. */
 export const TDP_HOST = 'https://dev.teams.microsoft.com';
 
-export const TDP_BASE_URL = `${TDP_HOST}/api`;
-
 /** Base URL for the TDP v2 API. Routes are rooted at `/v1.0/...`. */
 export const TDP_V2_BASE_URL = `${TDP_HOST}/cosmicprodamer`;
 
@@ -13,6 +11,6 @@ export const TDP_V2_BASE_URL = `${TDP_HOST}/cosmicprodamer`;
  * routing against dev-int while production routing is unconfirmed. Not a
  * public flag -- dev-int isn't provisioned for customer tenants, so this
  * is for Microsoft-internal debugging only. Every other TDP call always
- * uses production (`TDP_BASE_URL`/`TDP_V2_BASE_URL`).
+ * uses production (`TDP_V2_BASE_URL`).
  */
 export const DEV_INT_TDP_V2_BASE_URL = 'https://dev-int.teams.microsoft.com/cosmictestamer';
