@@ -252,6 +252,8 @@ extends:
       # Publish to npm via ESRP
       - job: publish_public
         condition: and(succeeded(), eq('${{ parameters.publishType }}', 'Public'))
+        variables:
+          AGENT_RESTRICT_EOL_NODE_VERSIONS: 'true'
         pool:
           name: 1ES-Teams-Windows-2022-DomoreexpGithub
           os: windows
