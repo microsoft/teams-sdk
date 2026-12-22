@@ -14,12 +14,12 @@ import {
   setInheritableResourcePermissions,
   SMBA_APP_ID,
   type InheritablePermissionEntry,
-} from '../../../../apps/graph.js';
-import { getAzAccessToken } from '../../../../utils/az.js';
-import { CliError } from '../../../../utils/errors.js';
-import { logger } from '../../../../utils/logger.js';
-import { withAgentSpinner } from '../../shared.js';
-import { resolveBlueprintCleanupTarget, type AgentBlueprintCleanupTarget } from '../actions.js';
+} from '../../../apps/graph.js';
+import { getAzAccessToken } from '../../../utils/az.js';
+import { CliError } from '../../../utils/errors.js';
+import { logger } from '../../../utils/logger.js';
+import { withAgentSpinner } from '../shared.js';
+import { resolveBlueprintCleanupTarget, type AgentBlueprintCleanupTarget } from '../blueprint/actions.js';
 
 /** Known resource app IDs get a friendly display name; anything else shows its raw GUID. */
 const RESOURCE_APP_DISPLAY_NAMES: Record<string, string> = {
@@ -115,7 +115,7 @@ function assertMutableInheritableEntry(existing: InheritablePermissionEntry[], r
     throw new CliError(
       'AGENT_BLUEPRINT_PERMISSIONS_FAILED',
       `${resourceAppDisplayName(resourceAppId)} is currently configured to inherit "${kind}" scopes, not an explicit list. ` +
-        `"add"/"remove" only support adjusting an explicit scope list -- use "teams agent blueprint permissions set" with the complete scope list instead.`
+        '"add"/"remove" only support adjusting an explicit scope list -- use "teams agent permissions set <scopes> --blueprint-id <id> --inheritable" instead.'
     );
   }
 }
@@ -175,7 +175,7 @@ export async function listBlueprintPermissions(
   }
 }
 
-/** Grant scopes on a resource app to the blueprint, optionally also marking them inheritable. Equivalent of `teams app rsc add`. */
+/** Grant scopes to the Blueprint, optionally also marking them inheritable. */
 export async function addBlueprintPermissions(
   blueprintId: string,
   account: AccountInfo,
@@ -191,7 +191,7 @@ export async function addBlueprintPermissions(
     const existing = await listInheritablePermissions(adminToken, target.agentBlueprintObjectId);
     // Only the inheritable-permissions merge below needs an explicit enumerated list to merge into;
     // a plain (non-inheritable) grant never touches that config, so don't reject it over an
-    // `allAllowedScopes`/other non-enumerated kind that --no-inheritable isn't going to change.
+    // `allAllowedScopes`/other non-enumerated kind that this grant isn't going to change.
     if (inheritable) {
       assertMutableInheritableEntry(existing, resourceAppId);
     }
@@ -229,8 +229,7 @@ export async function addBlueprintPermissions(
  * Revoke a set of previously-granted/inheritable scopes for a resource
  * app. Remaining scopes (if any) stay granted and inheritable; if none
  * are left, both the direct grant and the inheritable-permissions entry
- * for that resource app are removed entirely. Equivalent of `teams app
- * rsc remove`.
+ * for that resource app are removed entirely.
  */
 export async function removeBlueprintPermissions(
   blueprintId: string,
@@ -246,7 +245,7 @@ export async function removeBlueprintPermissions(
     const existing = await listInheritablePermissions(adminToken, target.agentBlueprintObjectId);
     assertMutableInheritableEntry(existing, resourceAppId);
     const inheritableScopes = currentEnumeratedScopes(existing, resourceAppId);
-    // A scope directly granted with --no-inheritable has no entry here, so
+    // A scope granted without inheritance has no entry here, so
     // "already absent" must also check the direct grant (what's actually
     // revoked below) -- otherwise a real revocation gets reported as a no-op.
     const directGrant = await findDelegatedPermissionGrant(adminToken, target.agentBlueprintServicePrincipalObjectId, resourceAppId);
@@ -287,7 +286,7 @@ export async function removeBlueprintPermissions(
   }
 }
 
-/** Declaratively set a resource app's scopes to an exact list, optionally also as inheritable. Equivalent of `teams app rsc set`. */
+/** Set a resource app's scopes to an exact list, optionally also as inheritable. */
 export async function setBlueprintPermissions(
   blueprintId: string,
   account: AccountInfo,

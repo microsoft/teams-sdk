@@ -1,20 +1,16 @@
 import type { AccountInfo } from '@azure/msal-node';
 import { confirm, input, select } from '@inquirer/prompts';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import pc from 'picocolors';
-import { readGeneratedConfig, getGeneratedConfigPath, updateAgentUser, type AgentGeneratedConfig } from '../../../apps/agent-config.js';
+import { getGeneratedConfigPath, updateAgentUser } from '../../../apps/agent-config.js';
 import {
-  addBlueprintSecret,
   assignLicense,
   createAgenticUser,
-  createAgentIdentity,
   deleteServicePrincipal,
   deleteUser,
   getAgenticUserByIdOrUpn,
   getAssignedLicenseSkuIds,
   listSubscribedSkus,
-  getBlueprintToken,
   getOrganizationInfo,
   removeLicenses,
   updateServicePrincipal,
@@ -22,23 +18,13 @@ import {
   type SubscribedSku,
 } from '../../../apps/graph.js';
 import { getAzAccessToken } from '../../../utils/az.js';
-import { readCredentialValue } from '../../../utils/env.js';
 import { CliError } from '../../../utils/errors.js';
 import { logger } from '../../../utils/logger.js';
 import { isAutoConfirm, isInteractive } from '../../../utils/interactive.js';
 import { createSilentSpinner } from '../../../utils/spinner.js';
 import { withAgentSpinner } from '../shared.js';
-import { resolveAgentBlueprint } from '../blueprint/actions.js';
-
-export interface ResolvedBlueprint {
-  agentBlueprintId: string;
-  agentBlueprintObjectId: string;
-  agentBlueprintServicePrincipalObjectId: string;
-  agentBlueprintName: string;
-  clientSecret: string;
-  /** True when a brand new client secret was minted via Graph because no local one was available. */
-  secretMinted: boolean;
-}
+export { resolveExistingBlueprint, type ResolvedBlueprint } from '../blueprint/resolve.js';
+export { runCreateAgentIdentity, type AgentIdentityResult } from '../identity/actions.js';
 
 /** Error signatures from Graph that mean transient Entra replication lag, not a real permissions problem. */
 const REPLICATION_LAG_ERROR_SIGNATURES = ['Authorization_IdentityNotFound', 'IdentityParent does not exist', 'Request_ResourceNotFound'];
@@ -59,181 +45,6 @@ function suggestionForUserCommandFailure(message: string): string {
 }
 
 /**
- * Fast path: reuse the client secret already on disk from a prior `teams
- * agent blueprint create` run in this folder, if it's for the same
- * blueprint. Checks `credentialPath` (the resolved destination for *this*
- * run, e.g. an `appsettings.Development.json`) first, since that's where a
- * C# project's secret actually lives; falls back to root `.env` for
- * older/plain-JS projects that still write there. Returns undefined on any
- * mismatch/missing file so the caller falls back to minting a fresh secret.
- */
-function tryReadLocalBlueprintSecret(
-  cwd: string,
-  blueprintId: string,
-  credentialPath: string | undefined
-): Pick<
-  ResolvedBlueprint,
-  'agentBlueprintObjectId' | 'agentBlueprintServicePrincipalObjectId' | 'agentBlueprintName' | 'clientSecret'
-> | undefined {
-  if (!existsSync(getGeneratedConfigPath(cwd))) return undefined;
-
-  let config: AgentGeneratedConfig;
-  try {
-    config = readGeneratedConfig(cwd);
-  } catch {
-    return undefined;
-  }
-  // config.json and the credentials file can drift independently, so check both against blueprintId.
-  if (config.agentBlueprintId !== blueprintId) return undefined;
-
-  const candidatePaths = [...new Set([credentialPath, join(cwd, '.env')].filter((p): p is string => !!p))];
-  for (const path of candidatePaths) {
-    const clientId = readCredentialValue(path, 'CLIENT_ID');
-    if (clientId !== blueprintId) continue;
-
-    const clientSecret = readCredentialValue(path, 'CLIENT_SECRET');
-    if (!clientSecret) continue;
-
-    return {
-      agentBlueprintObjectId: config.agentBlueprintObjectId,
-      agentBlueprintServicePrincipalObjectId: config.agentBlueprintServicePrincipalObjectId,
-      agentBlueprintName: config.agentBlueprintName,
-      clientSecret,
-    };
-  }
-  return undefined;
-}
-
-/**
- * Resolves the client secret for an already-existing blueprint. Graph only
- * returns a secret's value at creation time, so if there's no local secret
- * for this blueprint, mints a brand new one instead of asking the user to
- * supply one. The caller persists it to `credentialPath` for the next run's
- * fast path.
- */
-export async function resolveExistingBlueprint(
-  blueprintId: string,
-  cwd: string,
-  account: AccountInfo,
-  silent: boolean,
-  credentialPath?: string
-): Promise<ResolvedBlueprint> {
-  const local = tryReadLocalBlueprintSecret(cwd, blueprintId, credentialPath);
-  if (local) {
-    for (const path of [credentialPath, join(cwd, '.env')]) {
-      if (!path || readCredentialValue(path, 'CLIENT_ID') !== blueprintId) continue;
-      const credentialTenantId = readCredentialValue(path, 'TENANT_ID');
-      if (credentialTenantId && credentialTenantId.toLowerCase() !== account.tenantId.toLowerCase()) {
-        throw new CliError(
-          'TENANT_MISMATCH',
-          `Blueprint credentials in ${path} belong to tenant ${credentialTenantId}, not the signed-in tenant ${account.tenantId}.`,
-          'Sign in to the recorded tenant with both `teams login` and `az login`, or use a different project folder.'
-        );
-      }
-    }
-    return { agentBlueprintId: blueprintId, secretMinted: false, ...local };
-  }
-
-  try {
-    const adminToken = await withAgentSpinner(
-      {
-        start: 'Acquiring an admin token via Azure CLI...',
-        success: 'Admin token acquired.',
-        error: 'Could not get an admin token from the Azure CLI.',
-      },
-      silent,
-      () => getAzAccessToken('https://graph.microsoft.com', account.tenantId)
-    );
-
-    const blueprint = await resolveAgentBlueprint(blueprintId, adminToken, silent);
-
-    const secret = await withAgentSpinner(
-      {
-        start: 'No local secret found -- minting a new client secret for the blueprint...',
-        success: 'Client secret minted.',
-        error: 'Failed to mint a client secret.',
-      },
-      silent,
-      () => addBlueprintSecret(adminToken, blueprint.agentBlueprintObjectId)
-    );
-
-    return {
-      ...blueprint,
-      clientSecret: secret.secretText,
-      secretMinted: true,
-    };
-  } catch (error) {
-    if (error instanceof CliError) throw error;
-    throw new CliError(
-      'AGENT_BLUEPRINT_NOT_FOUND',
-      error instanceof Error ? error.message : String(error),
-      'Verify the blueprint ID is correct and your account can read/manage it.'
-    );
-  }
-}
-
-export interface AgentIdentityResult {
-  agentIdentityId: string;
-}
-
-/**
- * Creates the agent identity service principal for an already-provisioned
- * blueprint: gets a client-credentials token for the blueprint, then uses
- * it to POST the agent identity, sponsored by the signed-in `teams login`
- * account. No standalone `teams agent identity` command -- this is always
- * a step inside `teams agent user create`.
- *
- * `identityName` is the agentic user's own name, not the blueprint's --
- * a blueprint can be reused across many agentic users.
- */
-export async function runCreateAgentIdentity(
-  identityName: string,
-  agentBlueprintId: string,
-  clientSecret: string,
-  account: AccountInfo,
-  silent: boolean
-): Promise<AgentIdentityResult> {
-  try {
-    const blueprintToken = await withAgentSpinner(
-      {
-        start: 'Authenticating as the agent blueprint...',
-        success: 'Authenticated as the agent blueprint.',
-        error: 'Failed to authenticate as the agent blueprint.',
-      },
-      silent,
-      () => getBlueprintToken(account.tenantId, agentBlueprintId, clientSecret)
-    );
-
-    const identity = await withAgentSpinner(
-      {
-        start: 'Creating agent identity...',
-        success: 'Agent identity created.',
-        error: 'Failed to create agent identity.',
-      },
-      silent,
-      () =>
-        createAgentIdentity(blueprintToken, {
-          displayName: identityName,
-          agentIdentityBlueprintId: agentBlueprintId,
-          // MSAL's localAccountId is the Entra object ID the sponsors@odata.bind expects.
-          sponsorObjectId: account.localAccountId,
-        })
-    );
-
-    // Inherits the Messaging Bot API scope already granted on the blueprint; no per-identity grant needed.
-
-    return { agentIdentityId: identity.id };
-  } catch (error) {
-    if (error instanceof CliError) throw error;
-    throw new CliError(
-      'AGENT_IDENTITY_FAILED',
-      error instanceof Error ? error.message : String(error),
-      'Verify the blueprint was granted the AgentIdentity.CreateAsManager role, then retry.'
-    );
-  }
-}
-
-/**
  * Best-effort cleanup for an agent identity (service principal) that was
  * just created but never got its agentic user, because
  * `runCreateAgenticUser` failed before the Entra user itself was created.
@@ -242,15 +53,15 @@ export async function runCreateAgentIdentity(
  * creation error still reaches the caller.
  */
 export async function rollbackAgentIdentity(
-  agentIdentityId: string,
+  agentIdentityObjectId: string,
   account: AccountInfo,
   silent: boolean
 ): Promise<boolean> {
   try {
     const adminToken = await getAzAccessToken('https://graph.microsoft.com', account.tenantId);
-    await deleteServicePrincipal(adminToken, agentIdentityId);
+    await deleteServicePrincipal(adminToken, agentIdentityObjectId);
     if (!silent) {
-      logger.warn(pc.yellow(`Rolled back orphaned agent identity ${agentIdentityId} created before the failure above.`));
+      logger.warn(pc.yellow(`Rolled back orphaned agent identity ${agentIdentityObjectId} created before the failure above.`));
     }
     return true;
   } catch (cleanupError) {
@@ -258,7 +69,7 @@ export async function rollbackAgentIdentity(
     if (!silent) {
       logger.warn(
         pc.yellow(
-          `Could not automatically remove orphaned agent identity ${agentIdentityId}. Delete it manually via \`az ad sp delete --id ${agentIdentityId}\` or the Entra admin center before retrying.`
+          `Could not automatically remove orphaned agent identity ${agentIdentityObjectId}. Delete it manually via \`az ad sp delete --id ${agentIdentityObjectId}\` or the Entra admin center before retrying.`
         )
       );
     }
@@ -357,7 +168,7 @@ async function resolveUsageLocation(
  */
 export async function runCreateAgenticUser(
   agentName: string,
-  agentIdentityId: string,
+  agentIdentityObjectId: string,
   account: AccountInfo,
   silent: boolean,
   /** [OPTIONAL] A specific license SKU ID/part number to assign; `false` to explicitly skip assignment. */
@@ -432,7 +243,7 @@ export async function runCreateAgenticUser(
           displayName: agentName,
           mailNickname: slug,
           userPrincipalName,
-          identityParentId: agentIdentityId,
+          identityParentId: agentIdentityObjectId,
           usageLocation,
         })
     );
@@ -732,7 +543,7 @@ export async function runUpdateAgenticUser(
 }
 
 export interface AgentIdentityUserDeleteResult {
-  agentIdentityId: string;
+  agentIdentityObjectId: string;
   agenticUserId: string;
 }
 
@@ -750,7 +561,7 @@ export async function runDeleteAgentIdentityAndUser(
    * Makes a partial prior deletion resumable: if a fresh lookup by
    * `userIdOrUpn` now 404s, falls back to deleting by these recorded IDs.
    */
-  known?: { agentIdentityId: string; agenticUserId: string }
+  known?: { agentIdentityObjectId: string; agenticUserId: string }
 ): Promise<AgentIdentityUserDeleteResult> {
   try {
     const adminToken = await withAgentSpinner(
@@ -793,7 +604,7 @@ export async function runDeleteAgentIdentityAndUser(
       );
     }
 
-    const agentIdentityId = user?.identityParentId ?? known!.agentIdentityId;
+    const agentIdentityObjectId = user?.identityParentId ?? known!.agentIdentityObjectId;
 
     await withAgentSpinner(
       {
@@ -802,10 +613,10 @@ export async function runDeleteAgentIdentityAndUser(
         error: 'Failed to delete agent identity.',
       },
       silent,
-      () => deleteServicePrincipal(adminToken, agentIdentityId)
+      () => deleteServicePrincipal(adminToken, agentIdentityObjectId)
     );
 
-    return { agentIdentityId, agenticUserId: user?.id ?? known!.agenticUserId };
+    return { agentIdentityObjectId, agenticUserId: user?.id ?? known!.agenticUserId };
   } catch (error) {
     if (error instanceof CliError) throw error;
     throw new CliError(

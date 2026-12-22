@@ -163,6 +163,78 @@ describe('serializeCommandTree', () => {
 // Integration tests — actual CLI invocation
 // ---------------------------------------------------------------------------
 describe('--help --json CLI integration', () => {
+  it('unifies agent permissions with exclusive targets and explicit Blueprint inheritance', () => {
+    const { stdout, exitCode } = run(`${CLI} agent --help --json`);
+    const help = JSON.parse(stdout) as ReturnType<typeof serializeCommand>;
+    expect(exitCode).toBe(0);
+    const permissions = help.commands.find((command) => command.name === 'permissions');
+    expect(permissions?.commands.map((command) => command.name)).toEqual(['list', 'add', 'remove', 'set']);
+    for (const command of permissions!.commands) {
+      expect(command.options.map((option) => option.flags)).toEqual(expect.arrayContaining([
+        '--blueprint-id <id>', '--identity-object-id <id>', '--user <id-or-upn>', '--json',
+      ]));
+      expect(command.options.find((option) => option.flags === '--json')?.requiredIfProvided).toBeUndefined();
+      expect(command.options.some((option) => option.flags === '--inheritable'))
+        .toBe(command.name === 'add' || command.name === 'set');
+      expect(command.options.some((option) => option.flags === '--no-inheritable')).toBe(false);
+    }
+    for (const name of ['blueprint', 'identity', 'user']) {
+      const lifecycle = help.commands.find((command) => command.name === name);
+      expect(lifecycle?.commands.map((command) => command.name)).toEqual(expect.arrayContaining(['create', 'update', 'delete']));
+      expect(lifecycle?.commands.some((command) => command.name === 'permissions')).toBe(false);
+    }
+  });
+
+  it('keeps identity lifecycle separate and exposes agentic provisioning under app create', () => {
+    const agent = JSON.parse(run(`${CLI} agent --help --json`).stdout) as { commands: { name: string }[] };
+    expect(agent.commands.map((command) => command.name)).not.toContain('bot');
+    expect(agent.commands.map((command) => command.name)).toContain('identity');
+    const create = JSON.parse(run(`${CLI} app create --help --json`).stdout) as { options: { flags: string }[] };
+    expect(create.options.map((option) => option.flags)).toEqual(expect.arrayContaining([
+      '--agentic', '--identity-object-id <id>', '--blueprint-id <id>', '--identity-name <name>', '--blueprint-name <name>',
+    ]));
+    const identityCreate = JSON.parse(run(`${CLI} agent identity create --help --json`).stdout) as { options: { flags: string }[] };
+    expect(identityCreate.options.map((option) => option.flags)).not.toContain('--endpoint <url>');
+    const update = JSON.parse(run(`${CLI} agent identity update --help --json`).stdout) as { options: { flags: string }[] };
+    expect(update.options.map((option) => option.flags)).toContain('--identity-name <name>');
+    expect(update.options.map((option) => option.flags)).not.toContain('--endpoint <url>');
+  });
+
+  it('keeps only bot inspection and migration under app bot', () => {
+    const root = run(`${CLI} --help --json`);
+    const tree = JSON.parse(root.stdout) as { commands: { name: string }[] };
+    expect(tree.commands.map((command) => command.name)).not.toContain('bot');
+    const { stdout, exitCode } = run(`${CLI} app bot --help --json`);
+    expect(exitCode).toBe(0);
+    const help = JSON.parse(stdout) as { commands: { name: string }[] };
+    expect(help.commands.map((command) => command.name)).toEqual(['get', 'migrate']);
+  });
+
+  it('exposes app deletion with preview and JSON options', () => {
+    const { stdout, exitCode } = run(`${CLI} app delete --help --json`);
+    const help = JSON.parse(stdout) as { name: string; arguments: { name: string; required?: boolean }[]; options: { flags: string }[] };
+    expect(exitCode).toBe(0);
+    expect(help.name).toBe('delete');
+    expect(help.arguments).toEqual([expect.objectContaining({ name: 'appId' })]);
+    expect(help.arguments[0].required).not.toBe(true);
+    expect(help.options.map((option) => option.flags)).toEqual(expect.arrayContaining([
+      '--dry-run', '--json', '--delete-bot', '--delete-entra-app',
+    ]));
+    expect(help.options.map((option) => option.flags)).not.toContain('--no-delete-bot');
+    expect(help.options.map((option) => option.flags)).not.toContain('--bot-id <id>');
+    expect(help.options.map((option) => option.flags)).not.toContain('--azure-name <name>');
+    expect(help.options.map((option) => option.flags)).not.toContain('--no-delete-entra-app');
+  });
+
+  it('never exposes bot cleanup on identity deletion', () => {
+    const identity = run(`${CLI} agent identity delete --help --json`);
+    const identityHelp = JSON.parse(identity.stdout) as { options: { flags: string }[] };
+    expect(identity.exitCode).toBe(0);
+    expect(identityHelp.options.map((option) => option.flags)).not.toEqual(expect.arrayContaining([
+      '--delete-bot', '--no-delete-bot',
+    ]));
+  });
+
   it('outputs valid JSON for root help', () => {
     const { stdout, exitCode } = run(`${CLI} --help --json`);
     const data = JSON.parse(stdout);

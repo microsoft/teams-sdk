@@ -19,6 +19,7 @@ export interface AgentBlueprintDeleteOptions {
 export interface AgentBlueprintDeleteOutput {
   agentBlueprintId: string;
   dryRun: boolean;
+  needsBotCleanup?: boolean;
 }
 
 /**
@@ -71,15 +72,18 @@ export async function runAgentBlueprintDelete(
 ): Promise<AgentBlueprintDeleteOutput> {
   const silent = !!options.json;
   const target = await resolveDeleteTarget(blueprintIdArg, cwd, account, silent);
+  const configPath = getGeneratedConfigPath(cwd);
+  const localConfig = existsSync(configPath) ? readGeneratedConfig(cwd) : undefined;
+  const needsBotCleanup = localConfig?.agentBlueprintId === target.agentBlueprintId &&
+    localConfig.agentBots?.some((bot) => !bot.botDeleted || !bot.appDeleted);
 
   if (!options.dryRun) {
     await runDeleteAgentBlueprint(target, account, silent);
 
     // Remove the local config if it still points at the deleted blueprint.
-    const configPath = getGeneratedConfigPath(cwd);
     if (existsSync(configPath)) {
       const config = readGeneratedConfig(cwd);
-      if (config.agentBlueprintId === target.agentBlueprintId) {
+      if (config.agentBlueprintId === target.agentBlueprintId && !needsBotCleanup) {
         rmSync(configPath);
       }
     }
@@ -103,10 +107,14 @@ export async function runAgentBlueprintDelete(
   return {
     agentBlueprintId: target.agentBlueprintId,
     dryRun: !!options.dryRun,
+    ...(needsBotCleanup ? { needsBotCleanup: true } : {}),
   };
 }
 
 export function renderAgentBlueprintDeleteResult(output: AgentBlueprintDeleteOutput): void {
+  if (output.needsBotCleanup) {
+    logger.info(pc.yellow('Dependent Azure bots and Teams apps are not deleted. Their cleanup records remain in agent.generated.config.json; remove those resources separately.'));
+  }
   if (output.dryRun) {
     logger.info(pc.dim('\nNo changes were made (dry run).'));
     return;
@@ -130,7 +138,7 @@ export const agentBlueprintDeleteCommand = new Command('delete')
 
       if (!options.dryRun) {
         const proceed = await confirmAction(
-          'This permanently deletes the agent blueprint, its agent identities, and agentic users. Continue?',
+          'This permanently deletes the agent blueprint, its agent identities, and agentic users. Dependent bots will stop authenticating; Azure bots and Teams apps are not deleted. Continue?',
           !!options.json
         );
         if (!proceed) return;

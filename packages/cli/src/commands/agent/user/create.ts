@@ -1,4 +1,4 @@
-import { input, select } from '@inquirer/prompts';
+import { input } from '@inquirer/prompts';
 import { Command } from 'commander';
 import { existsSync } from 'node:fs';
 import pc from 'picocolors';
@@ -14,14 +14,17 @@ import {
   type AgentGeneratedConfig,
 } from '../../../apps/agent-config.js';
 import { agentChatLink } from '../../../apps/links.js';
+import { getAgentIdentity } from '../../../apps/graph.js';
+import { getAzAccessToken } from '../../../utils/az.js';
 import { outputCredentials } from '../../../utils/env.js';
 import { resolveCredentialDestination } from '../../../utils/credential-destination.js';
 import { printLinkBanner } from '../../../utils/browser.js';
 import { CliError, wrapAction } from '../../../utils/errors.js';
-import { confirmAction, isInteractive } from '../../../utils/interactive.js';
+import { isInteractive } from '../../../utils/interactive.js';
 import { outputJson } from '../../../utils/json-output.js';
 import { logger } from '../../../utils/logger.js';
 import { assertHttpsEndpoint, registerAgentBlueprintEndpoint, runCreateAgentBlueprint } from '../blueprint/actions.js';
+import { confirmBlueprintOverwrite, resolveBlueprintIdForCreate } from '../blueprint/resolve.js';
 import {
   requireAgentAccount,
   resolveAgentName,
@@ -62,7 +65,8 @@ export interface AgentUserCreateOptions {
 
 export interface AgentUserCreateOutput {
   agentBlueprintId: string;
-  agentIdentityId: string;
+  agentIdentityObjectId: string;
+  agentIdentityApplicationId: string;
   agenticUserId: string;
   userPrincipalName: string;
   generatedConfigPath: string;
@@ -89,7 +93,8 @@ export interface AgentUserCreateOutput {
 export function renderAgentUserCreateResult(output: AgentUserCreateOutput): void {
   logger.info('');
   logger.info(`${pc.dim('Agent blueprint ID:')} ${output.agentBlueprintId}`);
-  logger.info(`${pc.dim('Agent identity ID:')} ${output.agentIdentityId}`);
+  logger.info(`${pc.dim('Agent identity Object ID:')} ${output.agentIdentityObjectId}`);
+  logger.info(`${pc.dim('Agent identity Application ID:')} ${output.agentIdentityApplicationId}`);
   logger.info(`${pc.dim('Agentic user object ID:')} ${output.agenticUserId}`);
   logger.info(`${pc.dim('Agentic user UPN:')} ${output.userPrincipalName}`);
   logger.info(`${pc.dim('Generated config:')} ${output.generatedConfigPath}`);
@@ -128,47 +133,6 @@ export function renderAgentUserCreateResult(output: AgentUserCreateOutput): void
 
 
 /**
- * Resolves the blueprint ID to use when none was passed as an argument.
- *
- * - If `cwd` already has `agent.generated.config.json` (from a prior
- *   `teams agent blueprint create`/`teams agent user create` run), asks
- *   to confirm reusing that blueprint.
- * - If there's no local config, or the user declines reusing it, offers a
- *   choice: type in an existing blueprint ID, or create a brand new
- *   blueprint (returns `undefined`, telling the caller to create one).
- * - In silent/non-interactive mode, returns the local config's blueprint
- *   ID if present, otherwise `undefined` (caller creates a new blueprint).
- */
-async function resolveBlueprintIdForUserCreate(cwd: string, silent: boolean): Promise<string | undefined> {
-  const localConfig = existsSync(getGeneratedConfigPath(cwd)) ? tryReadGeneratedConfig(cwd) : undefined;
-
-  if (localConfig?.agentBlueprintId) {
-    const useLocal = await confirmAction(
-      `Use blueprint ${pc.cyan(localConfig.agentBlueprintId)} (${localConfig.agentBlueprintName}) from agent.generated.config.json?`,
-      silent
-    );
-    if (useLocal) return localConfig.agentBlueprintId;
-  }
-
-  if (silent || !isInteractive()) return undefined;
-
-  const choice = await select({
-    message: 'Agent blueprint:',
-    choices: [
-      { name: 'Enter an existing blueprint ID', value: 'existing' as const },
-      { name: 'Create a new blueprint', value: 'new' as const },
-    ],
-  });
-  if (choice === 'new') return undefined;
-
-  const entered = await input({
-    message: 'Agent blueprint ID:',
-    validate: (value) => (value.trim() ? true : 'Agent blueprint ID cannot be empty.'),
-  });
-  return entered.trim();
-}
-
-/**
  * Resolves the display name for the agentic user itself, distinct from
  * the blueprint's name since a blueprint can be reused across many
  * agentic users. `--user-name` always wins; defaults to the blueprint
@@ -201,43 +165,6 @@ async function resolveOptionalEndpoint(endpointFlag: string | undefined, silent:
   return endpoint.trim() || undefined;
 }
 
-function tryReadGeneratedConfig(cwd: string): AgentGeneratedConfig | undefined {
-  try {
-    return readGeneratedConfig(cwd);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Warns and confirms before an explicit `[blueprintId]` argument silently
- * replaces a *different* blueprint's local config (its `agentUsers`,
- * permissions, endpoint) and credentials already recorded in `cwd`.
- */
-async function assertNoConflictingLocalBlueprint(cwd: string, targetBlueprintId: string, silent: boolean): Promise<void> {
-  const path = getGeneratedConfigPath(cwd);
-  if (!existsSync(path)) return;
-
-  const existing = tryReadGeneratedConfig(cwd);
-  if (!existing || existing.agentBlueprintId === targetBlueprintId) return;
-
-  if (!silent) {
-    logger.info(
-      pc.yellow(
-        `${path} already records blueprint ${existing.agentBlueprintId} (${existing.agentBlueprintName}). Continuing will overwrite it, and its credentials, with blueprint ${targetBlueprintId}.`
-      )
-    );
-  }
-  const proceed = await confirmAction('Overwrite the local config with the new blueprint?', silent);
-  if (!proceed) {
-    throw new CliError(
-      'AGENT_CONFIG_CONFLICT',
-      `${path} already records a different blueprint (${existing.agentBlueprintId}).`,
-      `Run this command from a different folder, or pass ${existing.agentBlueprintId} instead to add another agentic user to it.`
-    );
-  }
-}
-
 /**
  * One-shot command: `teams agent user create [blueprintId]` creates
  * everything needed for an Agent 365 agentic user.
@@ -264,12 +191,13 @@ export async function runAgentUserCreate(
 ): Promise<AgentUserCreateOutput> {
   const silent = !!options.json;
   const cwd = options.cwd ?? process.cwd();
+  const localConfig = existsSync(getGeneratedConfigPath(cwd)) ? readGeneratedConfig(cwd) : undefined;
 
   if (options.endpoint?.trim()) {
     assertHttpsEndpoint(options.endpoint.trim());
   }
   if (blueprintIdArg) {
-    await assertNoConflictingLocalBlueprint(cwd, blueprintIdArg, silent);
+    await confirmBlueprintOverwrite(localConfig, blueprintIdArg, cwd, silent);
   }
 
   // Resolve license/usage-location defaults (and format-validate usage-location) up front, before any
@@ -299,7 +227,7 @@ export async function runAgentUserCreate(
   let newBlueprintGraphPermissions: string[] | undefined;
 
   const resolvedBlueprintId =
-    blueprintIdArg ?? (options.forceNewBlueprint ? undefined : await resolveBlueprintIdForUserCreate(cwd, silent));
+    blueprintIdArg ?? (options.forceNewBlueprint ? undefined : await resolveBlueprintIdForCreate(localConfig, silent));
 
   // Creation-only flags only make sense for a brand new blueprint, regardless of how it was resolved.
   if (resolvedBlueprintId && nameArg) {
@@ -340,10 +268,7 @@ export async function runAgentUserCreate(
 
   // Persist now so a retry after endpoint-registration failure reuses this blueprint instead of minting another.
   // Preserve an existing config's agentUsers/graphPermissions/messagingEndpoint if it's for the same blueprint.
-  // Safe variant: a corrupt config here just means "nothing to preserve", not a crash that strands the
-  // already-created blueprint/secret.
-  const existingConfig = existsSync(getGeneratedConfigPath(cwd)) ? tryReadGeneratedConfig(cwd) : undefined;
-  const preservedConfig = existingConfig?.agentBlueprintId === agentBlueprintId ? existingConfig : undefined;
+  const preservedConfig = localConfig?.agentBlueprintId === agentBlueprintId ? localConfig : undefined;
 
   const config: AgentGeneratedConfig = {
     ...preservedConfig,
@@ -402,10 +327,13 @@ export async function runAgentUserCreate(
   // a bad --license) doesn't roll back an identity that's now legitimately paired with a user.
   let agenticUserCreated = false;
   let user: AgenticUserResult;
+  let agentIdentityApplicationId: string;
   try {
+    const graphToken = await getAzAccessToken('https://graph.microsoft.com', account.tenantId);
+    agentIdentityApplicationId = (await getAgentIdentity(graphToken, identity.agentIdentityObjectId)).appId;
     user = await runCreateAgenticUser(
       agenticUserName,
-      identity.agentIdentityId,
+      identity.agentIdentityObjectId,
       account,
       silent,
       licenseOption,
@@ -414,7 +342,8 @@ export async function runAgentUserCreate(
         agenticUserCreated = true;
         try {
           appendAgentUser(cwd, {
-            agentIdentityId: identity.agentIdentityId,
+            agentIdentityObjectId: identity.agentIdentityObjectId,
+            agentIdentityApplicationId,
             agenticUserId: created.agenticUserId,
             agenticUserName,
             userPrincipalName: created.userPrincipalName,
@@ -422,22 +351,31 @@ export async function runAgentUserCreate(
         } catch (error) {
           throw new CliError(
             'AGENT_CONFIG_WRITE_FAILED',
-            `Agentic user ${created.agenticUserId} (${created.userPrincipalName}) and identity ${identity.agentIdentityId} were created, but recording them locally failed: ${error instanceof Error ? error.message : String(error)}`,
+            `Agentic user ${created.agenticUserId} (${created.userPrincipalName}) and identity ${identity.agentIdentityObjectId} were created, but recording them locally failed: ${error instanceof Error ? error.message : String(error)}`,
             `Fix the local write issue and record these IDs in agent.generated.config.json. Do not rerun creation with the same name -- the user already exists; use \`teams agent user update ${created.agenticUserId}\` to finish setup, or \`teams agent user delete ${created.agenticUserId}\` to remove the created resources.`
           );
         }
       }
     );
   } catch (error) {
+    let rolledBack = false;
     if (!agenticUserCreated) {
-      await rollbackAgentIdentity(identity.agentIdentityId, account, silent);
+      rolledBack = await rollbackAgentIdentity(identity.agentIdentityObjectId, account, silent);
     }
-    throw error;
+    if (error instanceof CliError) throw error;
+    throw new CliError(
+      'AGENT_IDENTITY_USER_FAILED',
+      `Could not finish creating an agentic user for identity ${identity.agentIdentityObjectId}: ${error instanceof Error ? error.message : String(error)}`,
+      rolledBack
+        ? 'The new identity was rolled back. Fix the error and retry.'
+        : `The identity may still exist. Check it with your administrator or remove it with \`teams agent identity delete ${identity.agentIdentityObjectId}\` before retrying.`
+    );
   }
 
   const output: AgentUserCreateOutput = {
     agentBlueprintId,
-    agentIdentityId: identity.agentIdentityId,
+    agentIdentityObjectId: identity.agentIdentityObjectId,
+    agentIdentityApplicationId,
     agenticUserId: user.agenticUserId,
     userPrincipalName: user.userPrincipalName,
     generatedConfigPath: getGeneratedConfigPath(cwd),

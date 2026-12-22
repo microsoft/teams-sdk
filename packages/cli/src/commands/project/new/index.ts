@@ -11,7 +11,7 @@ export const projectNewCommand = new Command('new')
   .description('Create a new Teams app project')
   .addHelpText(
     'after',
-    '\nAfter creating a project, provision app credentials with:\n  teams app create --name "<app name>" --env <project credentials file>\n'
+    '\nInteractive setup can provision a Teams app, an agentic user, or an agentic identity backed app.\nAgentic identity backed apps use Azure and require separate runtime authentication setup.\nAfter creating a project, provision app credentials with:\n  teams app create --name "<app name>" --env <project credentials file>\n'
   )
   .action(async function (this: Command) {
     if (!isInteractive()) {

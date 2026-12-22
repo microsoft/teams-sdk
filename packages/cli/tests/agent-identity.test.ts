@@ -44,7 +44,7 @@ describe('runCreateAgentIdentity', () => {
     // No separate admin-token/Graph permission grant: the blueprint's
     // inheritable-permissions config (set during `agent blueprint create`)
     // already covers this identity's service principal.
-    expect(result).toEqual({ agentIdentityId: 'identity-1' });
+    expect(result).toEqual({ agentIdentityObjectId: 'identity-1' });
   });
 
   it('wraps a Graph failure in a CliError with AGENT_IDENTITY_FAILED', async () => {

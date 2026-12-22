@@ -5,6 +5,8 @@ import {
   fetchAppDetailsV2,
   getAadAppByClientId,
   getAadAppFull,
+  findBotEntraIdentity,
+  getAgentIdentity,
   fetchBot,
   getBotLocation,
   discoverAzureBot,
@@ -15,6 +17,7 @@ import type { AppDetails } from '../../apps/types.js';
 import type { BotDetails } from '../../apps/tdp.js';
 import type { BotLocation } from '../../apps/bot-location.js';
 import type { AzureContext } from '../../apps/bot-handler.js';
+import type { AgentIdentityDetails, BotEntraObject } from '../../apps/graph.js';
 import { isAzInstalled, isAzLoggedIn, runAz } from '../../utils/az.js';
 import { CliError, wrapAction } from '../../utils/errors.js';
 import { outputJson } from '../../utils/json-output.js';
@@ -121,6 +124,7 @@ async function checkBotRegistration(
   location: BotLocation;
   tmBot: BotDetails | null;
   azure: AzureContext | null;
+  endpoint: string | undefined;
 } | null> {
   const cat = 'Bot Registration';
 
@@ -153,6 +157,7 @@ async function checkBotRegistration(
 
   let tmBot: BotDetails | null = null;
   let azure: AzureContext | null = null;
+  let endpoint: string | undefined;
 
   // Socket mode is keyed by the Entra app ID, so the check is the same for both bot locations.
   const checkMessagingMode = async (): Promise<boolean> => {
@@ -180,6 +185,7 @@ async function checkBotRegistration(
     // Teams-managed specific checks
     try {
       tmBot = await fetchBot(tdpToken, botId);
+      endpoint = tmBot.messagingEndpoint || undefined;
       results.push({ category: cat, label: 'Bot details fetchable', status: 'pass' });
 
       // Teams channel
@@ -301,7 +307,7 @@ async function checkBotRegistration(
           }
 
           // Endpoint
-          const endpoint = azBot?.properties?.endpoint;
+          endpoint = azBot?.properties?.endpoint;
           if (endpoint) {
             results.push({ category: cat, label: `Endpoint: ${endpoint}`, status: 'pass' });
             const reachable = await checkEndpointReachable(endpoint);
@@ -337,36 +343,24 @@ async function checkBotRegistration(
     }
   }
 
-  return { botId, location, tmBot, azure };
+  return { botId, location, tmBot, azure, endpoint };
 }
 
 // --- AAD App checks ---
 
 async function checkAadApp(
   results: CheckResult[],
-  botId: string,
+  aadApp: BotEntraObject,
   graphToken: string
 ): Promise<Record<string, unknown> | null> {
   const cat = 'AAD App';
 
-  let aadApp;
-  try {
-    aadApp = await getAadAppByClientId(graphToken, botId);
-    results.push({ category: cat, label: `AAD app found`, status: 'pass', detail: aadApp.appId });
-  } catch {
-    results.push({
-      category: cat,
-      label: 'AAD app not found',
-      status: 'fail',
-      detail: `No app with clientId ${botId}`,
-    });
-    return null;
-  }
+  results.push({ category: cat, label: 'AAD app found', status: 'pass', detail: aadApp.applicationId });
 
   // Get full details for password + audience checks
   let fullApp: Record<string, unknown>;
   try {
-    fullApp = await getAadAppFull(graphToken, aadApp.id);
+    fullApp = await getAadAppFull(graphToken, aadApp.objectId);
   } catch (e) {
     results.push({
       category: cat,
@@ -387,7 +381,7 @@ async function checkAadApp(
       category: cat,
       label: 'No client secrets',
       status: 'warn',
-      detail: 'Run: teams app auth secret generate',
+      detail: 'Run: teams app auth secret create',
     });
   } else {
     const now = new Date();
@@ -434,21 +428,10 @@ function checkManifest(
   results: CheckResult[],
   details: AppDetails,
   botId: string,
-  endpoint?: string
+  endpoint?: string,
+  agentBlueprintId?: string
 ): void {
   const cat = 'Manifest';
-
-  // botId matches appId
-  if (details.appId === botId) {
-    results.push({ category: cat, label: 'Bot ID matches app ID', status: 'pass' });
-  } else {
-    results.push({
-      category: cat,
-      label: 'Bot ID does not match app ID',
-      status: 'warn',
-      detail: `appId=${details.appId}, botId=${botId}`,
-    });
-  }
 
   const validDomains = details.validDomains ?? [];
 
@@ -482,7 +465,14 @@ function checkManifest(
   // webApplicationInfo
   const wai = details.webApplicationInfoId;
   if (wai) {
-    results.push({ category: cat, label: 'webApplicationInfo configured', status: 'pass' });
+    if (agentBlueprintId && wai.toLowerCase() !== agentBlueprintId.toLowerCase()) {
+      results.push({
+        category: cat, label: 'AAI SSO identity does not match its Blueprint', status: 'fail',
+        detail: `Use parent Blueprint Application ID ${agentBlueprintId} for webApplicationInfo.id.`,
+      });
+    } else {
+      results.push({ category: cat, label: 'webApplicationInfo configured', status: 'pass' });
+    }
 
     // Check resource URI format
     const resource = details.webApplicationInfoResource;
@@ -768,10 +758,10 @@ async function runDoctor(appIdArg: string | undefined, json?: boolean): Promise<
     return;
   }
 
-  const { botId, location, tmBot, azure } = botInfo;
+  const { botId, azure, endpoint } = botInfo;
 
   // 2. AAD App
-  spinner.update({ text: 'Checking AAD app...' }).start();
+  spinner.update({ text: 'Checking Entra identity...' }).start();
   let graphToken: string | null = null;
   try {
     graphToken = await getTokenSilent(graphScopes);
@@ -781,8 +771,43 @@ async function runDoctor(appIdArg: string | undefined, json?: boolean): Promise<
 
   const aadResults: CheckResult[] = [];
   let fullAadApp: Record<string, unknown> | null = null;
+  let agentIdentity: AgentIdentityDetails | undefined;
   if (graphToken) {
-    fullAadApp = await checkAadApp(aadResults, botId, graphToken);
+    try {
+      const identity = await findBotEntraIdentity(graphToken, botId);
+      if (identity.kind === 'agentIdentity') {
+        agentIdentity = await getAgentIdentity(graphToken, identity.objectId);
+        if (agentIdentity.appId.toLowerCase() !== botId.toLowerCase()) {
+          throw new CliError('VALIDATION_CONFLICT', 'The agent identity does not match the bot Application ID.');
+        }
+        aadResults.push({
+          category: 'Agent Identity', label: 'Agent identity found', status: 'pass', detail: agentIdentity.id,
+        });
+        aadResults.push({
+          category: 'Agent Identity', label: 'AAI authentication needs runtime verification', status: 'warn',
+          detail: 'Blueprint-to-AAI runtime authentication and delegated SSO are not verified by this command. A direct AAI client secret is not applicable.',
+        });
+        const blueprint = await getAadAppByClientId(graphToken, agentIdentity.agentIdentityBlueprintId);
+        if (blueprint['@odata.type'] !== '#microsoft.graph.agentIdentityBlueprint' ||
+          blueprint.appId.toLowerCase() !== agentIdentity.agentIdentityBlueprintId.toLowerCase()) {
+          throw new CliError('VALIDATION_SCHEMA', 'The parent application is not the expected Agent Identity Blueprint.');
+        }
+        aadResults.push({
+          category: 'Agent Identity', label: 'Parent Blueprint found', status: 'pass', detail: blueprint.appId,
+        });
+      } else if (identity.kind === 'application') {
+        fullAadApp = await checkAadApp(aadResults, identity, graphToken);
+      } else {
+        aadResults.push({
+          category: 'Entra Identity', label: 'Bot Entra identity not found', status: 'fail', detail: botId,
+        });
+      }
+    } catch (error) {
+      aadResults.push({
+        category: 'Entra Identity', label: 'Could not resolve bot identity or Blueprint', status: 'fail',
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
   } else {
     aadResults.push({
       category: 'AAD App',
@@ -793,15 +818,14 @@ async function runDoctor(appIdArg: string | undefined, json?: boolean): Promise<
   }
   spinner.stop();
   if (!json) {
-    logger.info(`\n${pc.bold('AAD App')}`);
+    logger.info(`\n${pc.bold('Entra Identity')}`);
     printResults(aadResults);
   }
   allResults.push(...aadResults);
 
   // 3. Manifest
   const manifestResults: CheckResult[] = [];
-  const endpoint = location === 'tm' ? tmBot?.messagingEndpoint : undefined;
-  checkManifest(manifestResults, details, botId, endpoint);
+  checkManifest(manifestResults, details, botId, endpoint, agentIdentity?.agentIdentityBlueprintId);
   if (!json) {
     logger.info(`\n${pc.bold('Manifest')}`);
     printResults(manifestResults);

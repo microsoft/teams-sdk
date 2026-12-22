@@ -6,6 +6,7 @@ import { registerBot, fetchBot, updateBot } from './tdp.js';
 import { runAz } from '../utils/az.js';
 import { CliError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
+import { syncAgentBotEndpoint } from './agent-config.js';
 
 export interface CreateBotOpts {
   botId: string;
@@ -197,6 +198,7 @@ class AzureBotHandler implements BotHandler {
       '--subscription',
       this.azure.subscription,
     ]);
+    syncAgentBotEndpoint(process.cwd(), this.azure, botId, endpoint);
   }
 }
 

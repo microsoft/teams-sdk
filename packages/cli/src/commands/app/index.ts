@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { select } from '@inquirer/prompts';
 import { appListCommand } from './list.js';
 import { appCreateCommand } from './create.js';
+import { appDeleteCommand } from './delete.js';
 import { appGetCommand } from './get.js';
 import { appUpdateCommand } from './update.js';
 import { appPackageCommand } from './package/index.js';
@@ -54,6 +55,7 @@ export const appCommand = new Command('app')
 
 appCommand.addCommand(appListCommand);
 appCommand.addCommand(appCreateCommand);
+appCommand.addCommand(appDeleteCommand);
 appCommand.addCommand(appGetCommand);
 appCommand.addCommand(appUpdateCommand);
 appCommand.addCommand(appPackageCommand);

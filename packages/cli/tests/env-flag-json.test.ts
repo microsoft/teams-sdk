@@ -28,6 +28,12 @@ vi.mock('../src/apps/index.js', async (importOriginal) => {
       appId: 'fake-client-id',
       displayName: 'TestAadApp',
     }),
+    findBotEntraIdentity: vi.fn().mockResolvedValue({
+      kind: 'application',
+      objectId: 'aad-object-id',
+      applicationId: 'fake-client-id',
+      displayName: 'TestAadApp',
+    }),
     createClientSecret: vi.fn().mockResolvedValue({ secretText: 'fake-secret-text' }),
     createAadAppViaTdp: vi.fn().mockResolvedValue({
       id: 'aad-object-id',
@@ -64,12 +70,13 @@ vi.mock('../src/commands/agent/shared.js', async (importOriginal) => ({
 
 vi.mock('../src/commands/agent/user/actions.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/commands/agent/user/actions.js')>(),
-  runCreateAgentIdentity: vi.fn(async () => ({ agentIdentityId: 'identity-id' })),
+  runCreateAgentIdentity: vi.fn(async () => ({ agentIdentityObjectId: 'identity-id' })),
   runCreateAgenticUser: vi.fn(async () => ({
     agenticUserId: 'user-id',
     userPrincipalName: 'test-agent@contoso.com',
     needsLicense: true,
   })),
+  rollbackAgentIdentity: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock('../src/apps/graph.js', async (importOriginal) => ({
@@ -77,11 +84,15 @@ vi.mock('../src/apps/graph.js', async (importOriginal) => ({
   getAadAppByClientId: vi.fn(),
   getServicePrincipalByAppId: vi.fn(),
   addBlueprintSecret: vi.fn(),
+  getAgentIdentity: vi.fn().mockResolvedValue({
+    id: 'identity-id', appId: 'identity-client-id', displayName: 'Test Agent',
+    agentIdentityBlueprintId: FAKE_CLIENT_ID,
+  }),
 }));
 
 vi.mock('../src/utils/az.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/utils/az.js')>(),
-  getAzAccessToken: vi.fn().mockRejectedValue(new Error('Unexpected blueprint credential minting')),
+  getAzAccessToken: vi.fn().mockResolvedValue('identity-lookup-token'),
 }));
 
 vi.mock('../src/utils/spinner.js', () => ({
@@ -359,7 +370,7 @@ describe('app and agent user create — credential destinations', () => {
       });
       expect(fs.readFileSync('.env', 'utf8')).toContain(`CLIENT_SECRET=${FAKE_SECRET}`);
       expect(fs.readFileSync('.gitignore', 'utf8')).toContain(`MyAgent/${filename}`);
-      expect(getAzAccessToken).not.toHaveBeenCalled();
+      expect(getAzAccessToken).toHaveBeenCalledExactlyOnceWith('https://graph.microsoft.com', FAKE_TENANT_ID);
       expect(runCreateAgentIdentity).toHaveBeenCalledWith(
         'Test Agent', FAKE_CLIENT_ID, FAKE_SECRET,
         expect.objectContaining({ tenantId: FAKE_TENANT_ID }), json
@@ -368,8 +379,42 @@ describe('app and agent user create — credential destinations', () => {
         expect(jsonOutput).toEqual(expect.objectContaining({ credentialsFile: destination }));
         expect(jsonOutput).not.toHaveProperty('secretMinted');
       }
+      const { getAgentIdentity } = await import('../src/apps/graph.js');
+      expect(getAgentIdentity).toHaveBeenCalledWith('identity-lookup-token', 'identity-id');
+      if (json) {
+        expect(jsonOutput).toMatchObject({
+          agentIdentityObjectId: 'identity-id', agentIdentityApplicationId: 'identity-client-id',
+        });
+      } else {
+        const { logger } = await import('../src/utils/logger.js');
+        expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('identity-client-id'));
+      }
     } finally {
       process.chdir(originalCwd);
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not mint a replacement secret when local Blueprint config is corrupt', async () => {
+    const tempDir = tmpFile('corrupt-blueprint');
+    fs.mkdirSync(tempDir);
+    try {
+      vi.resetModules();
+      const configPath = path.join(tempDir, 'agent.generated.config.json');
+      fs.writeFileSync(configPath, '{invalid');
+      const { getAzAccessToken } = await import('../src/utils/az.js');
+      const { addBlueprintSecret } = await import('../src/apps/graph.js');
+      const { resolveExistingBlueprint } = await import('../src/commands/agent/blueprint/resolve.js');
+      await expect(resolveExistingBlueprint(FAKE_CLIENT_ID, tempDir, {
+        homeAccountId: 'home', environment: 'login.microsoftonline.com',
+        tenantId: FAKE_TENANT_ID, username: 'admin@example.com', localAccountId: 'owner',
+      }, true)).rejects.toMatchObject({
+        code: 'AGENT_CONFIG_NOT_FOUND', message: expect.stringContaining(configPath),
+      });
+      expect(getAzAccessToken).not.toHaveBeenCalled();
+      expect(addBlueprintSecret).not.toHaveBeenCalled();
+      expect(fs.readFileSync(configPath, 'utf8')).toBe('{invalid');
+    } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
@@ -437,7 +482,10 @@ describe('app and agent user create — credential destinations', () => {
       });
 
       expect(output.secretMinted).toBe(true);
-      expect(getAzAccessToken).toHaveBeenCalledExactlyOnceWith('https://graph.microsoft.com', FAKE_TENANT_ID);
+      expect(getAzAccessToken).toHaveBeenCalledTimes(2);
+      expect(output).toMatchObject({
+        agentIdentityObjectId: 'identity-id', agentIdentityApplicationId: 'identity-client-id',
+      });
       expect(addBlueprintSecret).toHaveBeenCalledExactlyOnceWith('admin-token', 'blueprint-object-id');
       // No destination was chosen in JSON mode -- the secret is surfaced in the output, not written to disk.
       expect(output.credentials).toMatchObject({ CLIENT_SECRET: FAKE_SECRET });
@@ -450,6 +498,34 @@ describe('app and agent user create — credential destinations', () => {
         agentBlueprintServicePrincipalObjectId: 'blueprint-principal-id',
         agentBlueprintName: 'Verified Blueprint',
       });
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rolls back the new identity and returns a typed error when its client ID cannot be resolved', async () => {
+    const tempDir = tmpFile('identity-client-id-error');
+    fs.mkdirSync(tempDir);
+    try {
+      vi.resetModules();
+      const { writeGeneratedConfig } = await import('../src/apps/agent-config.js');
+      writeGeneratedConfig(tempDir, {
+        agentBlueprintId: FAKE_CLIENT_ID, agentBlueprintObjectId: 'blueprint-object',
+        agentBlueprintServicePrincipalObjectId: 'blueprint-principal',
+        agentBlueprintName: 'Test Agent', completedAt: '2026-12-08T00:00:00Z',
+      });
+      fs.writeFileSync(path.join(tempDir, '.env'), `CLIENT_ID=${FAKE_CLIENT_ID}\nCLIENT_SECRET=${FAKE_SECRET}\n`);
+      const { getAgentIdentity } = await import('../src/apps/graph.js');
+      const { runCreateAgenticUser, rollbackAgentIdentity } = await import('../src/commands/agent/user/actions.js');
+      const { runAgentUserCreate } = await import('../src/commands/agent/user/create.js');
+      vi.mocked(getAgentIdentity).mockRejectedValueOnce(new Error('Identity lookup unavailable'));
+      await expect(runAgentUserCreate(FAKE_CLIENT_ID, {
+        cwd: tempDir, json: true, license: false, usageLocation: 'US',
+      })).rejects.toMatchObject({ code: 'AGENT_IDENTITY_USER_FAILED' });
+      expect(runCreateAgenticUser).not.toHaveBeenCalled();
+      expect(rollbackAgentIdentity).toHaveBeenCalledWith(
+        'identity-id', expect.objectContaining({ tenantId: FAKE_TENANT_ID }), true
+      );
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }

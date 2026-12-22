@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import cp from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockInput = vi.fn();
@@ -11,6 +12,9 @@ const mockIsAutoConfirm = vi.fn();
 const mockIsInteractive = vi.fn();
 const mockRunAppCreate = vi.fn();
 const mockRunAgentUserCreate = vi.fn();
+const mockRunAgentBlueprintCreate = vi.fn();
+const mockRunAgentIdentityCreate = vi.fn();
+const mockRunAgentBotCreate = vi.fn();
 const mockListTemplates = vi.fn();
 const mockScaffoldProject = vi.fn();
 
@@ -32,6 +36,18 @@ vi.mock('../src/commands/app/create.js', () => ({
 
 vi.mock('../src/commands/agent/user/create.js', () => ({
   runAgentUserCreate: mockRunAgentUserCreate,
+}));
+
+vi.mock('../src/commands/agent/blueprint/create.js', () => ({
+  runAgentBlueprintCreate: mockRunAgentBlueprintCreate,
+}));
+
+vi.mock('../src/commands/agent/identity/create.js', () => ({
+  runAgentIdentityCreate: mockRunAgentIdentityCreate,
+}));
+
+vi.mock('../src/commands/agent/bot/create.js', () => ({
+  runAgentBotCreate: mockRunAgentBotCreate,
 }));
 
 vi.mock('../src/project/scaffold.js', () => ({
@@ -65,7 +81,7 @@ const appCreateResult = {
 
 const agentCreateResult = {
   agentBlueprintId: 'agent-blueprint-id',
-  agentIdentityId: 'agent-identity-id',
+  agentIdentityObjectId: 'agent-identity-id',
   agenticUserId: 'agentic-user-id',
   userPrincipalName: 'pm-agent@contoso.onmicrosoft.com',
   generatedConfigPath: 'agent.generated.config.json',
@@ -87,11 +103,30 @@ describe('project new app provisioning', () => {
     mockIsInteractive.mockReturnValue(true);
     mockListTemplates.mockReturnValue(['echo']);
     mockScaffoldProject.mockResolvedValue(undefined);
+    mockRunAgentBlueprintCreate.mockResolvedValue({
+      agentBlueprintId: 'agent-blueprint-id',
+      generatedConfigPath: 'agent.generated.config.json',
+    });
+    mockRunAgentIdentityCreate.mockResolvedValue({
+      agentBlueprintId: 'agent-blueprint-id',
+      agentIdentityObjectId: 'agent-identity-object-id',
+      agentIdentityApplicationId: 'agent-identity-client-id',
+      generatedConfigPath: 'agent.generated.config.json',
+    });
+    mockRunAgentBotCreate.mockResolvedValue({
+      agentBlueprintId: 'agent-blueprint-id',
+      agentIdentityObjectId: 'agent-identity-object-id',
+      botId: 'agent-identity-client-id',
+      teamsAppId: 'aai-teams-app-id',
+      generatedConfigPath: 'agent.generated.config.json',
+      needsRuntimeSetup: true,
+    });
   });
 
   afterEach(() => {
     process.chdir(originalCwd);
     fs.rmSync(tempDir, { recursive: true, force: true });
+    vi.restoreAllMocks();
   });
 
   it('creates the project before optionally provisioning credentials into it', async () => {
@@ -113,9 +148,15 @@ describe('project new app provisioning', () => {
       })
     );
     expect(mockConfirm).toHaveBeenCalledWith({
-      message: 'Provision a Teams app or an Agent 365 agentic user now?',
+      message: 'Provision a Teams app, agentic user, or agentic identity backed app now?',
       default: true,
     });
+    expect(mockSelect).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'What do you want to create?',
+      choices: expect.arrayContaining([
+        { name: 'Agentic identity backed app', value: 'agent-bot' },
+      ]),
+    }));
     expect(mockScaffoldProject.mock.invocationCallOrder[0]).toBeLessThan(
       mockConfirm.mock.invocationCallOrder[0]!
     );
@@ -179,6 +220,99 @@ describe('project new app provisioning', () => {
       undefined,
       'PM Agent'
     );
+  });
+
+  it.each(['typescript', 'python', 'csharp'] as const)(
+    'provisions an AAI-backed bot from the %s project flow using the shared commands',
+    async (language) => {
+      mockInput.mockResolvedValueOnce('PM Agent');
+      mockSelect.mockResolvedValueOnce(language);
+      mockConfirm.mockResolvedValueOnce(true);
+      mockSelect.mockResolvedValueOnce('agent-bot');
+
+      const { projectNewCommand } = await import('../src/commands/project/new/index.js');
+      await projectNewCommand.parseAsync([], { from: 'user' });
+
+      const projectName = language === 'csharp' ? 'PmAgent' : 'pm-agent';
+      const targetDir = path.join(tempDir, projectName);
+      const credentialPath = language === 'csharp'
+        ? path.join(targetDir, projectName, 'appsettings.Development.json')
+        : path.join(targetDir, '.env');
+      expect(mockRunAppCreate).not.toHaveBeenCalled();
+      expect(mockRunAgentUserCreate).not.toHaveBeenCalled();
+      expect(mockRunAgentBlueprintCreate).toHaveBeenCalledWith(
+        'PM Agent',
+        { cwd: targetDir, env: credentialPath },
+        { suppressResult: true, skipEndpointPrompt: true }
+      );
+      expect(mockRunAgentIdentityCreate).toHaveBeenCalledWith(
+        'agent-blueprint-id',
+        { cwd: targetDir, env: credentialPath, identityName: 'PM Agent' },
+        { suppressResult: true }
+      );
+      expect(mockRunAgentBotCreate).toHaveBeenCalledWith(
+        'agent-identity-object-id', { cwd: targetDir }
+      );
+      expect(mockRunAgentBlueprintCreate.mock.invocationCallOrder[0]).toBeLessThan(
+        mockRunAgentIdentityCreate.mock.invocationCallOrder[0]!
+      );
+      expect(mockRunAgentIdentityCreate.mock.invocationCallOrder[0]).toBeLessThan(
+        mockRunAgentBotCreate.mock.invocationCallOrder[0]!
+      );
+      const { logger } = await import('../src/utils/logger.js');
+      const nextStep = language === 'typescript'
+        ? 'cd pm-agent && npm install && npm run dev'
+        : language === 'csharp'
+          ? 'cd PmAgent/PmAgent && dotnet run'
+          : 'cd pm-agent';
+      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining(nextStep));
+      if (language === 'python') {
+        expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('pip install -e .'));
+        expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('python src/main.py'));
+      }
+    }
+  );
+
+  it('returns the AAI bot metadata and does not auto-start with unverified runtime authentication', async () => {
+    mockConfirm.mockResolvedValueOnce(true);
+    mockSelect.mockResolvedValueOnce('agent-bot');
+    const spawn = vi.spyOn(cp, 'spawnSync').mockImplementation(() => {
+      throw new Error('Must not start an unconfigured AAI bot');
+    });
+    const { logger } = await import('../src/utils/logger.js');
+    const { createTypescriptProject } = await import('../src/commands/project/new/typescript.js');
+
+    const output = await createTypescriptProject('PM Agent', { template: 'echo', start: true });
+    expect(output).toMatchObject({
+      credentialsFile: path.join(tempDir, 'pm-agent', '.env'),
+      agentBlueprintId: 'agent-blueprint-id',
+      agentIdentityObjectId: 'agent-identity-object-id',
+      agentIdentityApplicationId: 'agent-identity-client-id',
+      botId: 'agent-identity-client-id',
+      teamsAppId: 'aai-teams-app-id',
+      needsRuntimeSetup: true,
+    });
+    expect(output).not.toHaveProperty('agenticUserId');
+    expect(output).not.toHaveProperty('appCreateCommand');
+    expect(spawn).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('--start'));
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('npm run dev'));
+  });
+
+  it('keeps the scaffolded project when AAI bot registration fails', async () => {
+    mockConfirm.mockResolvedValueOnce(true);
+    mockSelect.mockResolvedValueOnce('agent-bot');
+    mockScaffoldProject.mockImplementationOnce(async (opts: { targetDir: string }) => {
+      fs.mkdirSync(opts.targetDir, { recursive: true });
+      fs.writeFileSync(path.join(opts.targetDir, 'agent.generated.config.json'), '{}');
+    });
+    mockRunAgentBotCreate.mockRejectedValueOnce(new Error('Azure provisioning failed'));
+    const { createTypescriptProject } = await import('../src/commands/project/new/typescript.js');
+
+    await expect(createTypescriptProject('PM Agent', { template: 'echo' })).rejects.toThrow(
+      'Azure provisioning failed'
+    );
+    expect(fs.existsSync(path.join(tempDir, 'pm-agent', 'agent.generated.config.json'))).toBe(true);
   });
 
   it('shows app-create guidance when app provisioning is skipped', async () => {
@@ -277,6 +411,9 @@ describe('project new app provisioning', () => {
     expect(mockRunAgentUserCreate).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith(
       expect.stringContaining('teams agent user create --env "PmAgent/appsettings.Development.json"')
+    );
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.stringContaining('teams app create --agentic --name "PM Agent" --env "PmAgent/appsettings.Development.json" --endpoint')
     );
   });
 

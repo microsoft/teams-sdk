@@ -1,4 +1,5 @@
 import { apiFetch } from '../utils/http.js';
+import { CliError } from '../utils/errors.js';
 
 function authHeader(token: string): string {
   return 'Bearer ' + token;
@@ -105,6 +106,70 @@ export async function getServicePrincipalByAppId(
   }
 
   return data.value[0];
+}
+
+export interface BotEntraObject {
+  objectId: string;
+  applicationId: string;
+  displayName: string;
+}
+
+export type BotEntraIdentity =
+  | (BotEntraObject & { kind: 'application' | 'agentIdentity' })
+  | { kind: 'missing' };
+
+interface BotEntraGraphObject extends AadApp {
+  servicePrincipalType?: string;
+}
+
+async function findBotEntraObject(
+  token: string,
+  appId: string,
+  collection: 'applications' | 'servicePrincipals'
+): Promise<BotEntraGraphObject | undefined> {
+  const select = `id,appId,displayName${collection === 'servicePrincipals' ? ',servicePrincipalType' : ''}`;
+  const response = await apiFetch(`${GRAPH_BASE_URL}/${collection}?$filter=appId eq '${appId}'&$select=${select}`, {
+    headers: { Authorization: authHeader(token) },
+  });
+  if (!response.ok) {
+    throw new CliError('API_ERROR', `Failed to resolve bot Entra ${collection}: ${response.status} ${await response.text()}`);
+  }
+  const data = (await response.json()) as { value?: BotEntraGraphObject[]; '@odata.nextLink'?: string };
+  if (!Array.isArray(data?.value) || data['@odata.nextLink'] || data.value.length > 1) {
+    throw new CliError('VALIDATION_SCHEMA', `Graph returned an incomplete or ambiguous ${collection} lookup; nothing was deleted.`);
+  }
+  const item = data.value[0];
+  if (item !== undefined && (
+    !item || typeof item.id !== 'string' || !item.id ||
+    typeof item.appId !== 'string' || item.appId.toLowerCase() !== appId.toLowerCase() ||
+    typeof item.displayName !== 'string' || !item.displayName
+  )) {
+    throw new CliError('VALIDATION_SCHEMA', `Graph returned an invalid or mismatched ${collection} object; nothing was deleted.`);
+  }
+  return item;
+}
+
+/** Resolve by Application ID; only an ordinary, tenant-owned application is eligible for cleanup. */
+export async function findBotEntraIdentity(token: string, appId: string): Promise<BotEntraIdentity> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(appId)) {
+    throw new CliError('VALIDATION_FORMAT', 'The bot Microsoft App ID must be a GUID.');
+  }
+  const principal = await findBotEntraObject(token, appId, 'servicePrincipals');
+  if (principal?.['@odata.type'] === '#microsoft.graph.agentIdentity') {
+    return { kind: 'agentIdentity', objectId: principal.id, applicationId: principal.appId, displayName: principal.displayName };
+  }
+  if (principal && (
+    (principal['@odata.type'] !== undefined && principal['@odata.type'] !== '#microsoft.graph.servicePrincipal') ||
+    principal.servicePrincipalType !== 'Application'
+  )) {
+    throw new CliError('VALIDATION_CONFLICT', 'The bot uses a protected or unrecognized Entra principal, not an ordinary app registration. Nothing was deleted.');
+  }
+  const application = await findBotEntraObject(token, appId, 'applications');
+  if (!application) return { kind: 'missing' };
+  if (application['@odata.type'] !== undefined && application['@odata.type'] !== '#microsoft.graph.application') {
+    throw new CliError('VALIDATION_CONFLICT', 'The bot uses a Blueprint or another protected Entra application type. Nothing was deleted.');
+  }
+  return { kind: 'application', objectId: application.id, applicationId: application.appId, displayName: application.displayName };
 }
 
 /**
@@ -261,6 +326,48 @@ export interface CreateAgentIdentityParams {
 
 export interface AgentIdentity {
   id: string;
+}
+
+export interface AgentIdentityDetails extends AgentIdentity {
+  appId: string;
+  displayName: string;
+  agentIdentityBlueprintId: string;
+}
+
+export async function getAgentIdentity(token: string, objectId: string): Promise<AgentIdentityDetails> {
+  return retryOnReplicationLag(
+    async () => {
+      const identity = await findAgentIdentity(token, objectId);
+      if (!identity) throw new Error('Failed to look up agent identity: 404 Request_ResourceNotFound');
+      return identity;
+    },
+    (message) => message.includes('Request_ResourceNotFound')
+  );
+}
+
+/** Returns undefined only when the identity is already missing (for deletion retries). */
+export async function findAgentIdentity(token: string, objectId: string): Promise<AgentIdentityDetails | undefined> {
+  const response = await apiFetch(
+    `${GRAPH_BASE_URL}/servicePrincipals/${encodeURIComponent(objectId)}/microsoft.graph.agentIdentity?$select=id,appId,displayName,agentIdentityBlueprintId`,
+    { headers: { Authorization: authHeader(token) } }
+  );
+  if (response.status === 404) return undefined;
+  if (!response.ok) {
+    throw new Error(`Failed to look up agent identity: ${response.status} ${await response.text()}`);
+  }
+  const identity = (await response.json()) as Partial<AgentIdentityDetails>;
+  if (
+    typeof identity.id !== 'string' || !identity.id ||
+    typeof identity.appId !== 'string' || !identity.appId ||
+    typeof identity.displayName !== 'string' || !identity.displayName ||
+    typeof identity.agentIdentityBlueprintId !== 'string' || !identity.agentIdentityBlueprintId
+  ) {
+    throw new Error('Agent identity response is missing its id (Object ID), appId (Application ID), displayName, or Blueprint ID.');
+  }
+  return {
+    id: identity.id, appId: identity.appId, displayName: identity.displayName,
+    agentIdentityBlueprintId: identity.agentIdentityBlueprintId,
+  };
 }
 
 /**
@@ -600,9 +707,8 @@ export async function grantSmbaAgentDataPermission(token: string, blueprintServi
  * List every `oauth2PermissionGrant` directly held by a service
  * principal (a blueprint's or an agent identity's), across all resource
  * apps -- unlike {@link findDelegatedPermissionGrant}, which is scoped to
- * one resource app at a time. Used by `teams agent user permissions
- * list`/`teams agent blueprint permissions list` to show everything a
- * principal currently holds without the caller needing to already know
+ * one resource app at a time. Used by `teams agent permissions list`
+ * to show direct grants without the caller needing to already know
  * which resource apps to ask about.
  */
 export async function listDelegatedPermissionGrants(
@@ -898,22 +1004,27 @@ export async function findAgentIdentitiesForBlueprint(token: string, blueprintId
 /** Find the agentic user (if any) provisioned for an agent identity. */
 export async function findAgenticUserForIdentity(
   token: string,
-  agentIdentityId: string
+  agentIdentityObjectId: string
 ): Promise<{ id: string } | undefined> {
-  const response = await apiFetch(
-    `${GRAPH_BASE_URL}/users/microsoft.graph.agentUser?$filter=identityParentId eq '${agentIdentityId}'&$count=true`,
-    {
+  return (await findAgenticUsersForIdentity(token, agentIdentityObjectId))[0];
+}
+
+export async function findAgenticUsersForIdentity(token: string, agentIdentityObjectId: string): Promise<{ id: string }[]> {
+  const users: { id: string }[] = [];
+  let url: string | undefined =
+    `${GRAPH_BASE_URL}/users/microsoft.graph.agentUser?$filter=identityParentId eq '${agentIdentityObjectId.replace(/'/g, "''")}'&$count=true`;
+  while (url) {
+    const response = await apiFetch(url, {
       headers: { Authorization: authHeader(token), ConsistencyLevel: 'eventual' },
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to look up the agent identity's agentic users: ${response.status} ${await response.text()}`);
     }
-  );
-
-  if (!response.ok) {
-    const error = await response.text();
-    throw new Error(`Failed to look up the agent identity's agentic user: ${response.status} ${error}`);
+    const data = (await response.json()) as { value: { id: string }[]; '@odata.nextLink'?: string };
+    users.push(...data.value);
+    url = data['@odata.nextLink'];
   }
-
-  const data = (await response.json()) as { value: { id: string }[] };
-  return data.value[0];
+  return users;
 }
 
 /**
@@ -965,7 +1076,7 @@ export async function deleteApplication(token: string, appObjectId: string): Pro
 
   if (!response.ok && response.status !== 404) {
     const error = await response.text();
-    throw new Error(`Failed to delete agent blueprint: ${response.status} ${error}`);
+    throw new Error(`Failed to delete Entra application: ${response.status} ${error}`);
   }
 }
 

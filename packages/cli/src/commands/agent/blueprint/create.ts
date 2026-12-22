@@ -8,6 +8,7 @@ import {
   ensureCredentialFileIgnored,
   ensureGitignoreEntries,
   getGeneratedConfigPath,
+  readGeneratedConfig,
   updateGeneratedConfig,
   writeGeneratedConfig,
   type AgentGeneratedConfig,
@@ -53,6 +54,11 @@ export interface AgentBlueprintCreateOutput {
   graphPermissions?: string[];
 }
 
+export interface AgentBlueprintCreateRunOptions {
+  suppressResult?: boolean;
+  skipEndpointPrompt?: boolean;
+}
+
 async function resolveOptionalEndpoint(endpointFlag: string | undefined, silent: boolean): Promise<string | undefined> {
   if (endpointFlag?.trim()) return endpointFlag.trim();
   if (silent || !isInteractive()) return undefined;
@@ -67,6 +73,7 @@ async function resolveOptionalEndpoint(endpointFlag: string | undefined, silent:
 async function assertNoExistingConfig(cwd: string, silent: boolean): Promise<void> {
   const path = getGeneratedConfigPath(cwd);
   if (!existsSync(path)) return;
+  readGeneratedConfig(cwd);
 
   if (!silent) {
     logger.info(pc.yellow(`A blueprint is already recorded in ${path} and will be overwritten.`));
@@ -144,7 +151,8 @@ function renderAgentBlueprintCreateResult(output: AgentBlueprintCreateOutput, cw
 
 export async function runAgentBlueprintCreate(
   nameArg: string | undefined,
-  options: AgentBlueprintCreateOptions
+  options: AgentBlueprintCreateOptions,
+  runOptions: AgentBlueprintCreateRunOptions = {}
 ): Promise<AgentBlueprintCreateOutput> {
   const silent = !!options.json;
   const cwd = options.cwd ?? process.cwd();
@@ -197,7 +205,9 @@ export async function runAgentBlueprintCreate(
     );
   }
 
-  const endpoint = await resolveOptionalEndpoint(options.endpoint, silent);
+  const endpoint = runOptions.skipEndpointPrompt
+    ? options.endpoint?.trim()
+    : await resolveOptionalEndpoint(options.endpoint, silent);
   if (endpoint) {
     assertHttpsEndpoint(endpoint);
     await registerAgentBlueprintEndpoint(config.agentBlueprintId, endpoint, silent);
@@ -206,6 +216,8 @@ export async function runAgentBlueprintCreate(
   }
 
   const output = toAgentBlueprintCreateOutput(config, getGeneratedConfigPath(cwd), credentialPath, credentials);
+
+  if (runOptions.suppressResult) return output;
 
   if (options.json) {
     outputJson(output);

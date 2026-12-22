@@ -17,6 +17,8 @@ export interface AgentCredentials {
   TENANT_ID: string;
 }
 
+let adminWarningShown = false;
+
 /**
  * Writes CLIENT_ID/CLIENT_SECRET/TENANT_ID to `credentialPath` -- the AzureAd
  * shape for a C# appsettings file, the generic shape otherwise. No-op when no
@@ -37,7 +39,7 @@ export function writeAgentCredentials(credentialPath: string | undefined, creden
  * Preflight shared by every `teams agent` subcommand: requires a logged-in
  * account, Azure CLI installed and logged in (for admin-delegated Graph
  * tokens), and that the Azure CLI's active tenant matches the signed-in
- * account's. Warns that a Global Administrator role is needed. Returns the
+ * account's. Warns once per process that a Global Administrator role is needed. Returns the
  * account for commands that need it (e.g. tenantId).
  */
 export async function requireAgentAccount(silent = false): Promise<AccountInfo> {
@@ -47,11 +49,12 @@ export async function requireAgentAccount(silent = false): Promise<AccountInfo> 
   }
   await ensureAz();
   await ensureTenantMatch(account.tenantId);
-  if (!silent) {
+  if (!silent && !adminWarningShown) {
     logger.warn(
       pc.yellow('⚠'),
       'These commands require a Global Administrator role in the tenant -- a non-admin account will fail partway through.'
     );
+    adminWarningShown = true;
   }
   return account;
 }

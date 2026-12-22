@@ -25,9 +25,13 @@ const baseDetails: AppDetails = {
 let serverState: AppDetails = structuredClone(baseDetails);
 let getCount = 0;
 let postCount = 0;
+let deleteStatus = 204;
 
 vi.mock('../src/utils/http.js', () => ({
   apiFetch: vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') {
+      return { ok: deleteStatus === 204, status: deleteStatus, text: async () => 'Delete failed' };
+    }
     if (init?.method === 'POST') {
       postCount++;
       serverState = { ...serverState, ...(JSON.parse(init.body as string) as AppDetails) };
@@ -38,14 +42,17 @@ vi.mock('../src/utils/http.js', () => ({
   }),
 }));
 
-import { fetchAppDetailsV2, updateAppDetails } from '../src/apps/api.js';
+import { deleteApp, fetchAppDetailsV2, updateAppDetails } from '../src/apps/api.js';
 import { invalidateAppDetails } from '../src/apps/app-details-cache.js';
+import { apiFetch } from '../src/utils/http.js';
+import { TDP_BASE_URL } from '../src/utils/tdp-host.js';
 
 describe('app details in-memory cache', () => {
   beforeEach(() => {
     serverState = structuredClone(baseDetails);
     getCount = 0;
     postCount = 0;
+    deleteStatus = 204;
     invalidateAppDetails();
   });
 
@@ -95,6 +102,26 @@ describe('app details in-memory cache', () => {
     const second = await fetchAppDetailsV2('token', 'app-1');
     expect(second.shortName).toBe('Test App');
     expect(second.bots ?? []).toHaveLength(0);
+    expect(getCount).toBe(1);
+  });
+
+  it('deletes only the app definition and invalidates its cached details', async () => {
+    await fetchAppDetailsV2('token', 'app-1');
+    await deleteApp('token', 'app-1');
+    expect(apiFetch).toHaveBeenLastCalledWith(`${TDP_BASE_URL}/appdefinitions/app-1`, {
+      method: 'DELETE', headers: { Authorization: 'Bearer token' },
+    });
+    await fetchAppDetailsV2('token', 'app-1');
+    expect(getCount).toBe(2);
+  });
+
+  it.each([403, 404, 500])('surfaces HTTP %i without invalidating the app cache', async (status: number) => {
+    await fetchAppDetailsV2('token', 'app-1');
+    deleteStatus = status;
+    await expect(deleteApp('token', 'app-1')).rejects.toMatchObject({
+      code: status === 404 ? 'NOT_FOUND_APP' : 'API_ERROR', statusCode: status,
+    });
+    await fetchAppDetailsV2('token', 'app-1');
     expect(getCount).toBe(1);
   });
 });

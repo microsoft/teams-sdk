@@ -8,7 +8,8 @@ import { CliError } from '../utils/errors.js';
 import { TDP_BASE_URL } from '../utils/tdp-host.js';
 import { bumpPatchVersion, stableStringify } from '../utils/version.js';
 import { staticsDir } from '../project/paths.js';
-import { getCachedAppDetails, setCachedAppDetails } from './app-details-cache.js';
+import { getCachedAppDetails, invalidateAppDetails, setCachedAppDetails } from './app-details-cache.js';
+import { syncAgentAppName } from './agent-config.js';
 
 /**
  * Teams app manifest.json structure (subset of fields we care about)
@@ -130,6 +131,22 @@ export async function fetchApp(token: string, id: string): Promise<AppSummary> {
   return response.json();
 }
 
+export async function deleteApp(token: string, teamsAppId: string): Promise<void> {
+  const response = await apiFetch(`${TDP_BASE_URL}/appdefinitions/${encodeURIComponent(teamsAppId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    throw new CliError(
+      response.status === 404 ? 'NOT_FOUND_APP' : 'API_ERROR',
+      `Failed to delete Teams app ${teamsAppId}: ${response.status} ${await response.text()}`,
+      'Use the Teams app ID from `teams app list` and verify access with your current Teams login.',
+      response.status
+    );
+  }
+  invalidateAppDetails(teamsAppId);
+}
+
 export async function downloadAppPackage(token: string, appId: string): Promise<Buffer> {
   const response = await apiFetch(`${TDP_BASE_URL}/appdefinitions/${appId}/manifest`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -239,6 +256,9 @@ export async function updateAppDetails(
 
   const details = (await response.json()) as AppDetails;
   setCachedAppDetails(teamsAppId, details);
+  if (updates.shortName !== undefined) {
+    syncAgentAppName(process.cwd(), teamsAppId, details.appId, updates.shortName);
+  }
   return { ...details, versionBumped, previousVersion };
 }
 

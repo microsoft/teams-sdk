@@ -10,6 +10,7 @@ export type BotScope = 'personal' | 'team' | 'groupChat' | 'copilot';
 
 export interface ManifestOptions {
   botId: string;
+  teamsAppId?: string;
   botName: string;
   endpoint?: string;
   description?: { short: string; full?: string };
@@ -111,7 +112,7 @@ export function createManifest(options: ManifestOptions): object {
     manifestVersion: MANIFEST_VERSION,
     supportsChannelFeatures: 'tier1',
     version: '1.0.0',
-    id: botId,
+    id: options.teamsAppId ?? botId,
     developer: developer ?? {
       name: 'Developer',
       websiteUrl: 'https://www.example.com',

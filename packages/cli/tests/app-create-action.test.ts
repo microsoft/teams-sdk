@@ -177,4 +177,45 @@ describe('createApp action', () => {
     expect(mockImportAppPackage).not.toHaveBeenCalled();
     expect(mockCreateBot).not.toHaveBeenCalled();
   });
+
+  it('creates a bot and credentials without generating or importing another Teams app', async () => {
+    const { createBot } = await import('../src/commands/app/create-action.js');
+    const result = await createBot(baseInput);
+    expect(result).toMatchObject({
+      botName: 'Test App', botId: 'client-id', botLocation: 'teams-managed',
+      credentials: { CLIENT_ID: 'client-id', CLIENT_SECRET: 'secret-text', TENANT_ID: 'tenant-id' },
+    });
+    expect(mockCreateAadAppViaTdp).toHaveBeenCalledOnce();
+    expect(mockGetAadAppByClientId).toHaveBeenCalledWith('token', 'client-id');
+    expect(mockCreateClientSecret).toHaveBeenCalledWith('token', 'aad-object-id');
+    expect(mockCreateBot).toHaveBeenCalledWith({ botId: 'client-id', name: 'Test App', endpoint: undefined });
+    expect(mockCreateManifestZip).not.toHaveBeenCalled();
+    expect(mockImportAppPackage).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty('teamsAppId');
+    expect(result).not.toHaveProperty('installLink');
+  });
+
+  it('creates an Azure bot and skips Graph entirely with --no-secret', async () => {
+    const { createBot } = await import('../src/commands/app/create-action.js');
+    const result = await createBot({
+      ...baseInput, generateSecret: false, botLocation: 'azure',
+      azureContext: { subscription: 'sub', resourceGroup: 'rg', region: 'global', tenantId: 'tenant-id' },
+    });
+    expect(result).toMatchObject({ botLocation: 'azure', secretSkipped: true });
+    expect(result.credentials).toEqual({ CLIENT_ID: 'client-id', TENANT_ID: 'tenant-id' });
+    expect(mockGetTokenSilent).toHaveBeenCalledExactlyOnceWith(['tdp-scope']);
+    expect(mockGetAadAppByClientId).not.toHaveBeenCalled();
+    expect(mockCreateClientSecret).not.toHaveBeenCalled();
+    expect(mockCreateBot).toHaveBeenCalledOnce();
+    expect(mockImportAppPackage).not.toHaveBeenCalled();
+  });
+
+  it('reports the created identity when bot registration fails instead of reporting success', async () => {
+    const { createBot } = await import('../src/commands/app/create-action.js');
+    mockCreateBot.mockRejectedValueOnce(new Error('Registration forbidden'));
+    await expect(createBot(baseInput)).rejects.toMatchObject({
+      code: 'API_ERROR', message: expect.stringMatching(/client-id.*Registration forbidden/i),
+    });
+    expect(mockImportAppPackage).not.toHaveBeenCalled();
+  });
 });

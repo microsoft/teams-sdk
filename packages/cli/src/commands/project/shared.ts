@@ -13,6 +13,9 @@ import {
 } from '../../project/scaffold.js';
 import { runAppCreate, type AppCreateOutput } from '../app/create.js';
 import { type AgentUserCreateOutput, runAgentUserCreate } from '../agent/user/create.js';
+import { runAgentBlueprintCreate } from '../agent/blueprint/create.js';
+import { runAgentIdentityCreate, type AgentIdentityCreateOutput } from '../agent/identity/create.js';
+import { runAgentBotCreate, type AgentBotCreateOutput } from '../agent/bot/create.js';
 
 export interface ProjectNewOutput {
   name: string;
@@ -24,9 +27,12 @@ export interface ProjectNewOutput {
   teamsAppId?: string;
   botId?: string;
   agentBlueprintId?: string;
+  agentIdentityObjectId?: string;
+  agentIdentityApplicationId?: string;
   agenticUserId?: string;
   userPrincipalName?: string;
   generatedConfigPath?: string;
+  needsRuntimeSetup?: boolean;
 }
 
 export interface ProjectNewCommandOptions {
@@ -227,6 +233,17 @@ export async function createProjectFromTemplate(
       output.credentialsFile = provisionResult.result.credentialsFile ?? credentialPath;
       delete output.appCreateCommand;
       hasProjectCredentials = true;
+    } else if (provisionResult?.kind === 'agent-bot') {
+      output.agentBlueprintId = provisionResult.identity.agentBlueprintId;
+      output.agentIdentityObjectId = provisionResult.identity.agentIdentityObjectId;
+      output.agentIdentityApplicationId = provisionResult.identity.agentIdentityApplicationId;
+      output.teamsAppId = provisionResult.result.teamsAppId;
+      output.botId = provisionResult.result.botId;
+      output.generatedConfigPath = provisionResult.result.generatedConfigPath;
+      output.credentialsFile = provisionResult.identity.credentialsFile ?? credentialPath;
+      output.needsRuntimeSetup = true;
+      delete output.appCreateCommand;
+      hasProjectCredentials = true;
     }
   }
 
@@ -236,14 +253,21 @@ export async function createProjectFromTemplate(
       name
     );
     logger.info('');
-    logger.info(pc.bold('To provision an app or agentic user and write credentials, run from the project folder:'));
+    logger.info(pc.bold('To provision an app, agentic user, or agentic identity backed app, run from the project folder:'));
     logger.info(pc.cyan(`  ${appCreateCommandFor(rawName.trim(), credentialDisplayFromProjectFolder)}`));
     logger.info(pc.dim('  (Teams app)'));
     logger.info(pc.cyan(`  ${agentUserCreateCommandHint(credentialDisplayFromProjectFolder)}`));
     logger.info(pc.dim('  (Agent 365 agentic user -- creates the blueprint + identity too)'));
+    logger.info(pc.dim('  Or create an agentic identity backed app (Azure; runtime authentication setup required):'));
+    logger.info(pc.cyan(`  teams app create --agentic --name ${quoteCommandArg(rawName.trim())} --env ${quoteCommandArg(credentialDisplayFromProjectFolder)} --endpoint <https-url> --subscription <id> --resource-group <name>`));
   }
 
-  if (options.start && strategy.startProject) {
+  if (output.needsRuntimeSetup) {
+    if (options.start) {
+      logger.warn(pc.yellow('--start was skipped: configure and verify AAI-aware runtime authentication before starting this project.'));
+    }
+    strategy.renderNextSteps(name);
+  } else if (options.start && strategy.startProject) {
     strategy.startProject(targetDir, name);
   } else {
     strategy.renderNextSteps(name);
@@ -254,7 +278,8 @@ export async function createProjectFromTemplate(
 
 type ProvisionResult =
   | { kind: 'bot'; result: AppCreateOutput }
-  | { kind: 'agent'; result: AgentUserCreateOutput };
+  | { kind: 'agent'; result: AgentUserCreateOutput }
+  | { kind: 'agent-bot'; identity: AgentIdentityCreateOutput; result: AgentBotCreateOutput };
 
 async function maybeProvisionAppForCreatedProject(
   rawName: string,
@@ -267,7 +292,7 @@ async function maybeProvisionAppForCreatedProject(
   }
 
   const provisionApp = await confirm({
-    message: 'Provision a Teams app or an Agent 365 agentic user now?',
+    message: 'Provision a Teams app, agentic user, or agentic identity backed app now?',
     default: true,
   });
   if (!provisionApp) return undefined;
@@ -277,8 +302,24 @@ async function maybeProvisionAppForCreatedProject(
     choices: [
       { name: 'Teams app', value: 'bot' as const },
       { name: 'Agentic user', value: 'agent' as const },
+      { name: 'Agentic identity backed app', value: 'agent-bot' as const },
     ],
   });
+
+  if (choice === 'agent-bot') {
+    const blueprint = await runAgentBlueprintCreate(
+      rawName.trim(),
+      { cwd: targetDir, env: credentialPath },
+      { suppressResult: true, skipEndpointPrompt: true }
+    );
+    const identity = await runAgentIdentityCreate(
+      blueprint.agentBlueprintId,
+      { cwd: targetDir, env: credentialPath, identityName: rawName.trim() },
+      { suppressResult: true }
+    );
+    const result = await runAgentBotCreate(identity.agentIdentityObjectId, { cwd: targetDir });
+    return { kind: 'agent-bot', identity, result };
+  }
 
   if (choice === 'agent') {
     // Agentic users don't produce a TDP Teams app/bot credentials file;

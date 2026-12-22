@@ -3,6 +3,9 @@ import pc from 'picocolors';
 import type { AppSummary, AppDetails } from './types.js';
 import { fetchApp, fetchAppDetailsV2 } from './api.js';
 import { fetchBot } from './tdp.js';
+import { getBotLocation } from './bot-location.js';
+import { discoverAzureBot, getAzureBotEndpoint } from './bot-handler.js';
+import { isAzInstalled, isAzLoggedIn } from '../utils/az.js';
 import { getBotCommunicationConfiguration } from './bot-communication.js';
 import { getCachedAppDetails } from './app-details-cache.js';
 import { getCachedBot } from './bot-cache.js';
@@ -64,10 +67,20 @@ export async function fetchAppDetail(
   if (appDetails.bots && appDetails.bots.length > 0) {
     const botId = appDetails.bots[0].botId;
     try {
-      const bot = await fetchBot(token, botId);
-      endpoint = bot.messagingEndpoint || null;
-    } catch {
-      // Bot fetch failed (e.g. Azure bot), skip
+      if (await getBotLocation(token, botId) === 'azure') {
+        if (await isAzInstalled() && await isAzLoggedIn()) {
+          const azure = await discoverAzureBot(botId, silent);
+          if (azure) endpoint = await getAzureBotEndpoint(azure, botId);
+          else logger.debug(`Could not read endpoint: Azure bot ${botId} was not found.`);
+        } else {
+          logger.debug('Azure endpoint unavailable: install Azure CLI and sign in with az login.');
+        }
+      } else {
+        const bot = await fetchBot(token, botId);
+        endpoint = bot.messagingEndpoint || null;
+      }
+    } catch (error) {
+      logger.debug(`Could not read bot endpoint: ${error instanceof Error ? error.message : String(error)}`);
     }
     // Socket mode is keyed by the Entra app ID, so it applies to Teams-managed and Azure bots alike.
     try {

@@ -1,20 +1,24 @@
 import type { AccountInfo } from '@azure/msal-node';
 import {
   findDelegatedPermissionGrant,
+  getAgentIdentity,
   getAgenticUserByIdOrUpn,
   getServicePrincipalById,
   grantDelegatedPermissions,
   listDelegatedPermissionGrants,
   revokeDelegatedPermissions,
-} from '../../../../apps/graph.js';
-import { getAzAccessToken } from '../../../../utils/az.js';
-import { CliError } from '../../../../utils/errors.js';
-import { withAgentSpinner } from '../../shared.js';
-import { resourceAppDisplayName } from '../../blueprint/permissions/actions.js';
+} from '../../../apps/graph.js';
+import { getAzAccessToken } from '../../../utils/az.js';
+import { CliError } from '../../../utils/errors.js';
+import { withAgentSpinner } from '../shared.js';
+import { resourceAppDisplayName } from './blueprint-actions.js';
 
-export { resolveResourceAppId } from '../../blueprint/permissions/actions.js';
+export interface AgentIdentityPermissionTarget {
+  kind: 'identity' | 'user';
+  id: string;
+}
 
-export interface AgentUserPermissionEntry {
+export interface AgentIdentityPermissionEntry {
   resourceAppId: string;
   resourceAppName: string;
   scopes: string[];
@@ -33,11 +37,24 @@ async function acquireAdminToken(account: AccountInfo, silent: boolean): Promise
 }
 
 /**
- * Resolves an agentic user's object ID/UPN to its parent agent identity's
- * service principal object ID -- the `clientId` every direct
- * `oauth2PermissionGrant` for this identity is keyed on.
+ * Direct grants use the AAI's service principal Object ID, not its Application ID.
  */
-async function resolveIdentityServicePrincipalId(userIdOrUpn: string, adminToken: string, silent: boolean): Promise<string> {
+async function resolveIdentityServicePrincipalId(target: AgentIdentityPermissionTarget, adminToken: string, silent: boolean): Promise<string> {
+  if (target.kind === 'identity') {
+    const identity = await withAgentSpinner(
+      {
+        start: 'Looking up agent identity...',
+        success: 'Agent identity found.',
+        error: 'Could not verify the agent identity Object ID.',
+      },
+      silent,
+      () => getAgentIdentity(adminToken, target.id)
+    );
+    if (identity.id.toLowerCase() !== target.id.toLowerCase()) {
+      throw new CliError('VALIDATION_CONFLICT', 'The returned agent identity does not match the requested Object ID; no permissions were changed.');
+    }
+    return identity.id;
+  }
   const user = await withAgentSpinner(
     {
       start: 'Looking up agentic user...',
@@ -46,7 +63,7 @@ async function resolveIdentityServicePrincipalId(userIdOrUpn: string, adminToken
     },
     silent,
     async () => {
-      const result = await getAgenticUserByIdOrUpn(adminToken, userIdOrUpn);
+      const result = await getAgenticUserByIdOrUpn(adminToken, target.id);
       if (!result) {
         throw new CliError(
           'AGENT_IDENTITY_USER_NOT_FOUND',
@@ -61,15 +78,15 @@ async function resolveIdentityServicePrincipalId(userIdOrUpn: string, adminToken
   return user.identityParentId;
 }
 
-/** List every delegated scope directly granted to an agentic user's agent identity, across all resource apps. */
-export async function listAgentUserPermissions(
-  userIdOrUpn: string,
+/** List direct delegated scopes across all resource apps, excluding Blueprint inheritance. */
+export async function listAgentIdentityPermissions(
+  target: AgentIdentityPermissionTarget,
   account: AccountInfo,
   silent: boolean
-): Promise<AgentUserPermissionEntry[]> {
+): Promise<AgentIdentityPermissionEntry[]> {
   try {
     const adminToken = await acquireAdminToken(account, silent);
-    const identitySpId = await resolveIdentityServicePrincipalId(userIdOrUpn, adminToken, silent);
+    const identitySpId = await resolveIdentityServicePrincipalId(target, adminToken, silent);
 
     const grants = await withAgentSpinner(
       {
@@ -81,7 +98,7 @@ export async function listAgentUserPermissions(
       () => listDelegatedPermissionGrants(adminToken, identitySpId)
     );
 
-    const entries: AgentUserPermissionEntry[] = [];
+    const entries: AgentIdentityPermissionEntry[] = [];
     for (const grant of grants) {
       const resourceSp = await getServicePrincipalById(adminToken, grant.resourceId);
       entries.push({
@@ -100,19 +117,19 @@ export async function listAgentUserPermissions(
 
 /**
  * Grants a set of delegated scopes on a resource app directly to an
- * agentic user's agent identity. `grantDelegatedPermissions` merges these
+ * agent identity. `grantDelegatedPermissions` merges these
  * with any scopes already granted for that resource app.
  */
-export async function addAgentUserPermissions(
-  userIdOrUpn: string,
+export async function addAgentIdentityPermissions(
+  target: AgentIdentityPermissionTarget,
   account: AccountInfo,
   resourceAppId: string,
   scopes: string[],
   silent: boolean
-): Promise<AgentUserPermissionEntry> {
+): Promise<AgentIdentityPermissionEntry> {
   try {
     const adminToken = await acquireAdminToken(account, silent);
-    const identitySpId = await resolveIdentityServicePrincipalId(userIdOrUpn, adminToken, silent);
+    const identitySpId = await resolveIdentityServicePrincipalId(target, adminToken, silent);
 
     await withAgentSpinner(
       {
@@ -134,17 +151,17 @@ export async function addAgentUserPermissions(
   }
 }
 
-/** Revoke a set of previously-granted scopes for a resource app from an agentic user's agent identity. */
-export async function removeAgentUserPermissions(
-  userIdOrUpn: string,
+/** Revoke direct scopes from the identity without modifying Blueprint inheritance. */
+export async function removeAgentIdentityPermissions(
+  target: AgentIdentityPermissionTarget,
   account: AccountInfo,
   resourceAppId: string,
   scopes: string[],
   silent: boolean
-): Promise<AgentUserPermissionEntry> {
+): Promise<AgentIdentityPermissionEntry> {
   try {
     const adminToken = await acquireAdminToken(account, silent);
-    const identitySpId = await resolveIdentityServicePrincipalId(userIdOrUpn, adminToken, silent);
+    const identitySpId = await resolveIdentityServicePrincipalId(target, adminToken, silent);
 
     await withAgentSpinner(
       {
@@ -167,20 +184,19 @@ export async function removeAgentUserPermissions(
 }
 
 /**
- * Declaratively set a resource app's granted scopes on an agentic user's
- * agent identity to an exact list, granting newly-added scopes and
+ * Set a resource app's direct scopes on an agent identity to an exact list, granting newly-added scopes and
  * revoking ones no longer present.
  */
-export async function setAgentUserPermissions(
-  userIdOrUpn: string,
+export async function setAgentIdentityPermissions(
+  target: AgentIdentityPermissionTarget,
   account: AccountInfo,
   resourceAppId: string,
   scopes: string[],
   silent: boolean
-): Promise<AgentUserPermissionEntry> {
+): Promise<AgentIdentityPermissionEntry> {
   try {
     const adminToken = await acquireAdminToken(account, silent);
-    const identitySpId = await resolveIdentityServicePrincipalId(userIdOrUpn, adminToken, silent);
+    const identitySpId = await resolveIdentityServicePrincipalId(target, adminToken, silent);
 
     const existing = await findDelegatedPermissionGrant(adminToken, identitySpId, resourceAppId);
     const current = existing ? existing.scope.split(' ').filter((s) => s.length > 0) : [];

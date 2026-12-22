@@ -24,6 +24,7 @@ import { resolveSubscription, resolveResourceGroup, ensureTenantMatch } from '..
 import { createSilentSpinner } from '../../utils/spinner.js';
 import { openInBrowser, printLinkBanner } from '../../utils/browser.js';
 import { parseMessagingMode, promptMessagingMode } from './messaging-mode.js';
+import { runAgenticAppCreate, type AgenticAppCreateOutput } from './agentic-create.js';
 import {
   collectCreateAdvancedOptions,
   isSignInAudienceOption,
@@ -74,6 +75,11 @@ export interface CreateOptions {
   createResourceGroup?: boolean;
   region?: string;
   json?: boolean;
+  agentic?: boolean;
+  identityObjectId?: string;
+  blueprintId?: string;
+  blueprintName?: string;
+  identityName?: string;
 }
 
 export interface AppCreateRunOptions {
@@ -102,7 +108,11 @@ function parseSignInAudienceOption(value: string): SignInAudienceOption {
 export async function runAppCreate(
   options: CreateOptions,
   runOptions: AppCreateRunOptions = {}
-): Promise<AppCreateOutput | undefined> {
+): Promise<AppCreateOutput | AgenticAppCreateOutput | undefined> {
+  if (options.agentic) return runAgenticAppCreate(options, runOptions);
+  if ([options.identityObjectId, options.blueprintId, options.blueprintName, options.identityName].some((value) => value !== undefined)) {
+    throw new CliError('VALIDATION_CONFLICT', 'Identity and Blueprint options require --agentic; no resources were created.');
+  }
   const prepared = await prepareAppCreate(options, runOptions);
 
   if (isInteractive() && !prepared.silent) {
@@ -467,6 +477,11 @@ export const appCreateCommand = new Command('create')
   .option('--no-secret', '[OPTIONAL] Skip client secret generation (for managed identity or federated credentials)')
   .option('--azure', '[OPTIONAL] Create bot in Azure (requires az CLI)')
   .option('--teams-managed', '[OPTIONAL] Create bot managed by Teams (default)')
+  .option('--agentic', '[OPTIONAL] Create an AAI-backed Azure bot and Teams app, creating or reusing its Blueprint')
+  .option('--identity-object-id <id>', '[OPTIONAL] Existing AAI Object ID to reuse with --agentic instead of creating an identity')
+  .option('--blueprint-id <id>', '[OPTIONAL] Existing Blueprint client ID for a new AAI; requires --agentic')
+  .option('--blueprint-name <name>', '[OPTIONAL] New Blueprint name for --agentic; defaults to the identity/app name')
+  .option('--identity-name <name>', '[OPTIONAL] New AAI display name for --agentic; defaults to the app/Blueprint name')
   .option('--service-management-reference <id>', '[OPTIONAL] ServiceTree service ID for Microsoft Entra app attribution')
   .option('--sign-in-audience <audience>', '[OPTIONAL] Microsoft Entra sign-in audience: myOrg or multipleOrgs')
   .option('--subscription <id>', '[OPTIONAL] Azure subscription ID (defaults to az CLI default)')

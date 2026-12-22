@@ -20,7 +20,7 @@ import { CliError } from '../../utils/errors.js';
 
 export type AppCreateSignInAudience = 'AzureADMyOrg' | 'AzureADMultipleOrgs';
 
-export interface AppCreateInput {
+export interface BotCreateInput {
   name: string;
   endpoint: string | undefined;
   socketMode: boolean;
@@ -29,6 +29,9 @@ export interface AppCreateInput {
   generateSecret: boolean;
   botLocation: BotLocation;
   azureContext: AzureContext | undefined;
+}
+
+export interface AppCreateInput extends BotCreateInput {
   description: { short: string; full?: string } | undefined;
   scopes: BotScope[] | undefined;
   developer:
@@ -43,13 +46,10 @@ export interface AppCreateInput {
   outlineIconBuffer: Buffer | undefined;
 }
 
-export interface AppCreateResult {
-  appName: string;
-  teamsAppId: string;
+export interface BotCreateResult {
+  botName: string;
   botId: string;
   endpoint: string | null;
-  installLink: string;
-  portalLink: string;
   botLocation: 'teams-managed' | 'azure';
   /** True only when socket mode was requested and successfully enabled. */
   socketMode: boolean;
@@ -59,16 +59,29 @@ export interface AppCreateResult {
   credentials: EnvValues;
 }
 
+export interface AppCreateResult extends Omit<BotCreateResult, 'botName'> {
+  appName: string;
+  teamsAppId: string;
+  installLink: string;
+  portalLink: string;
+}
+
 export interface AppCreateProgress {
   start(message: string): void;
   success(message: string): void;
   error(message: string): void;
 }
 
-export async function createApp(
-  input: AppCreateInput,
+interface CreatedBotIdentity {
+  clientId: string;
+  tdpToken: string;
+  credentials: EnvValues;
+}
+
+async function createBotIdentity(
+  input: BotCreateInput,
   progress?: AppCreateProgress
-): Promise<AppCreateResult> {
+): Promise<CreatedBotIdentity> {
   if (input.botLocation === 'azure' && !input.azureContext) {
     throw new CliError(
       'VALIDATION_MISSING',
@@ -115,18 +128,6 @@ export async function createApp(
   const clientId = aadApp.appId;
   progress?.success(`Created Azure AD app (${clientId})`);
 
-  const manifestOpts: ManifestOptions = {
-    botId: clientId,
-    botName: input.name,
-    endpoint: input.endpoint,
-    description: input.description,
-    scopes: input.scopes,
-    developer: input.developer,
-    colorIconBuffer: input.colorIconBuffer,
-    outlineIconBuffer: input.outlineIconBuffer,
-  };
-  const zipBuffer = createManifestZip(manifestOpts);
-
   let secretText: string | undefined;
   if (input.generateSecret) {
     progress?.start('Generating client secret...');
@@ -158,17 +159,38 @@ export async function createApp(
     progress?.success('Generated client secret');
   }
 
-  progress?.start('Creating Teams app...');
-  const importedApp = await importAppPackage(tdpToken, zipBuffer);
-  const teamsAppId = importedApp.teamsAppId;
-  progress?.success(`Created Teams app (${teamsAppId})`);
+  return {
+    clientId,
+    tdpToken,
+    credentials: {
+      CLIENT_ID: clientId,
+      ...(secretText !== undefined && { CLIENT_SECRET: secretText }),
+      TENANT_ID: account.tenantId,
+    },
+  };
+}
 
+async function registerCreatedBot(
+  input: BotCreateInput,
+  identity: CreatedBotIdentity,
+  progress?: AppCreateProgress
+): Promise<BotCreateResult> {
+  const { clientId, tdpToken } = identity;
   progress?.start('Registering bot...');
   const handler =
     input.botLocation === 'tm'
       ? createTdpBotHandler(tdpToken)
       : createAzureBotHandler(input.azureContext!);
-  await handler.createBot({ botId: clientId, name: input.name, endpoint: input.endpoint });
+  try {
+    await handler.createBot({ botId: clientId, name: input.name, endpoint: input.endpoint });
+  } catch (error) {
+    progress?.error('Bot registration failed');
+    throw new CliError(
+      'API_ERROR',
+      `Could not complete bot registration for Application ID ${clientId}: ${error instanceof Error ? error.message : String(error)}`,
+      'The Entra app already exists, and the bot registration may be partially created. Inspect these resources before retrying; no resources were rolled back.'
+    );
+  }
   progress?.success('Bot registered');
 
   let socketMode = false;
@@ -185,23 +207,52 @@ export async function createApp(
     }
   }
 
-  const credentials: EnvValues = {
-    CLIENT_ID: clientId,
-    ...(secretText !== undefined && { CLIENT_SECRET: secretText }),
-    TENANT_ID: account.tenantId,
-  };
-
   return {
-    appName: input.name,
-    teamsAppId,
+    botName: input.name,
     botId: clientId,
     endpoint: input.endpoint ?? null,
-    installLink: installLink(teamsAppId, account.tenantId),
-    portalLink: portalLink(teamsAppId),
     botLocation: input.botLocation === 'tm' ? 'teams-managed' : 'azure',
     socketMode,
     socketModeError,
     secretSkipped: !input.generateSecret,
-    credentials,
+    credentials: identity.credentials,
+  };
+}
+
+export async function createBot(
+  input: BotCreateInput,
+  progress?: AppCreateProgress
+): Promise<BotCreateResult> {
+  const identity = await createBotIdentity(input, progress);
+  return registerCreatedBot(input, identity, progress);
+}
+
+export async function createApp(
+  input: AppCreateInput,
+  progress?: AppCreateProgress
+): Promise<AppCreateResult> {
+  const identity = await createBotIdentity(input, progress);
+  const manifestOpts: ManifestOptions = {
+    botId: identity.clientId,
+    botName: input.name,
+    endpoint: input.endpoint,
+    description: input.description,
+    scopes: input.scopes,
+    developer: input.developer,
+    colorIconBuffer: input.colorIconBuffer,
+    outlineIconBuffer: input.outlineIconBuffer,
+  };
+  const zipBuffer = createManifestZip(manifestOpts);
+  progress?.start('Creating Teams app...');
+  const importedApp = await importAppPackage(identity.tdpToken, zipBuffer);
+  const teamsAppId = importedApp.teamsAppId;
+  progress?.success(`Created Teams app (${teamsAppId})`);
+  const { botName, ...bot } = await registerCreatedBot(input, identity, progress);
+  return {
+    ...bot,
+    appName: botName,
+    teamsAppId,
+    installLink: installLink(teamsAppId, identity.credentials.TENANT_ID),
+    portalLink: portalLink(teamsAppId),
   };
 }

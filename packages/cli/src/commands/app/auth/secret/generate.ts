@@ -1,4 +1,4 @@
-import { createClientSecret, fetchApp, getAadAppByClientId } from '../../../../apps/index.js';
+import { createClientSecret, fetchApp, findBotEntraIdentity } from '../../../../apps/index.js';
 import { confirmAction } from '../../../../utils/interactive.js';
 import { getAccount, getTokenSilent, graphScopes } from '../../../../auth/index.js';
 import { outputCredentials, writeCredentials } from '../../../../utils/env.js';
@@ -39,19 +39,6 @@ interface GenerateSecretOptions {
  */
 export async function generateSecret(opts: GenerateSecretOptions): Promise<void> {
   const silent = !!opts.json;
-  let envPath = opts.envPath;
-
-  if (envPath === undefined) {
-    envPath = await resolveCredentialDestination({
-      interactive: !!opts.interactive,
-      json: opts.json,
-    });
-  }
-
-  if (!(await confirmAction('Generate a new client secret?', silent))) {
-    return;
-  }
-
   const account = await getAccount();
   if (!account) {
     throw new CliError('AUTH_REQUIRED', 'Not logged in.', 'Run `teams login` first.');
@@ -80,12 +67,30 @@ export async function generateSecret(opts: GenerateSecretOptions): Promise<void>
   const clientId = app.bots[0].botId;
   spinner.success({ text: `Found bot (${clientId})` });
 
-  spinner = createSilentSpinner('Looking up AAD app...', silent).start();
-  const aadApp = await getAadAppByClientId(graphToken, clientId);
-  spinner.success({ text: `Found AAD app (${aadApp.displayName})` });
+  spinner = createSilentSpinner('Checking bot identity...', silent).start();
+  const identity = await findBotEntraIdentity(graphToken, clientId);
+  if (identity.kind === 'agentIdentity') {
+    spinner.error({ text: 'Agent identities do not use direct client secrets.' });
+    throw new CliError(
+      'VALIDATION_CONFLICT',
+      'This bot uses an agent identity (AAI), which cannot use an ordinary application client secret.',
+      'Use the parent Blueprint credentials associated with this agentic identity. Check agent.generated.config.json for the parent Blueprint details.'
+    );
+  }
+  if (identity.kind === 'missing') {
+    spinner.error({ text: 'No tenant-owned Entra application found.' });
+    throw new CliError('NOT_FOUND_AAD', `No tenant-owned Entra application found for bot ${clientId}.`);
+  }
+  spinner.success({ text: `Found Entra application (${identity.displayName})` });
+
+  const envPath = opts.envPath ?? await resolveCredentialDestination({
+    interactive: !!opts.interactive,
+    json: opts.json,
+  });
+  if (!(await confirmAction('Generate a new client secret?', silent))) return;
 
   spinner = createSilentSpinner('Generating client secret...', silent).start();
-  const secret = await createClientSecret(graphToken, aadApp.id);
+  const secret = await createClientSecret(graphToken, identity.objectId);
   spinner.success({ text: 'Generated client secret' });
 
   if (opts.json) {
@@ -101,7 +106,7 @@ export async function generateSecret(opts: GenerateSecretOptions): Promise<void>
 
     const result: SecretGenerateOutput = {
       botId: clientId,
-      aadAppName: aadApp.displayName,
+      aadAppName: identity.displayName,
       ...(envPath
         ? { credentialsFile: envPath }
         : { credentials: credentialValues }),

@@ -17,7 +17,7 @@ export interface AgentUserDeleteOptions {
 }
 
 export interface AgentUserDeleteOutput {
-  agentIdentityId: string;
+  agentIdentityObjectId: string;
   agenticUserId: string;
   dryRun: boolean;
 }
@@ -89,7 +89,7 @@ export async function runAgentUserDelete(
     if (!silent) {
       logger.info(pc.dim(`Would delete the agentic user ${userIdOrUpn} and its agent identity.`));
     }
-    return { agentIdentityId: '', agenticUserId: userIdOrUpn, dryRun: true };
+    return { agentIdentityObjectId: '', agenticUserId: userIdOrUpn, dryRun: true };
   }
 
   // Resolved up front so a retry can still find it even if a prior attempt deleted the
@@ -105,7 +105,7 @@ export async function runAgentUserDelete(
     userIdOrUpn,
     account,
     silent,
-    match ? { agentIdentityId: match.agentIdentityId, agenticUserId: match.agenticUserId } : undefined
+    match ? { agentIdentityObjectId: match.agentIdentityObjectId, agenticUserId: match.agenticUserId } : undefined
   );
 
   // Only removed from the local config once deletion is confirmed, so a retry can still find it.
@@ -116,7 +116,7 @@ export async function runAgentUserDelete(
     removeAgentUser(cwd, result.agenticUserId);
   }
 
-  return { agentIdentityId: result.agentIdentityId, agenticUserId: result.agenticUserId, dryRun: false };
+  return { agentIdentityObjectId: result.agentIdentityObjectId, agenticUserId: result.agenticUserId, dryRun: false };
 }
 
 export function renderAgentUserDeleteResult(output: AgentUserDeleteOutput): void {
@@ -144,7 +144,7 @@ export const agentUserDeleteCommand = new Command('delete')
 
       if (!options.dryRun) {
         const proceed = await confirmAction(
-          'This permanently deletes the agentic user and its agent identity. Continue?',
+          'This permanently deletes the agentic user and its agent identity. Any bot using that identity will stop authenticating; Azure bots and Teams apps are not deleted. Continue?',
           !!options.json
         );
         if (!proceed) return;
